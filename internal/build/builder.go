@@ -135,43 +135,17 @@ func (b *Builder) outputPath(buildDir, variant, target, targetType string) strin
 // Build creates the builders required by the selected targets and builds them.
 // A selection containing only host targets and tasks needs no cross toolchain.
 func Build(ctx context.Context, opts Options, platform toolchain.Platform) (*Result, error) {
-	selected, hostTargets := plan.SelectTargets(opts.Config, opts.Targets)
-	hostTargets = append(hostTargets, opts.HostTargets...)
-	onlyHost := len(hostTargets) > 0
-	for name := range selected {
-		target := opts.Config.Targets[name]
-		if target.Type != "task" || len(externalDependencies(opts.Config, target)) > 0 {
-			onlyHost = false
-			break
-		}
-	}
-	if len(hostTargets) > 0 && opts.Config.Host == nil {
-		return nil, fmt.Errorf("host targets require a host configuration")
-	}
-	if onlyHost {
-		if _, err := config.ComputeBuildOrder(opts.Config); err != nil {
-			return nil, err
-		}
-		start := time.Now()
-		targets, err := buildHostTargets(ctx, opts, hostTargets)
-		return &Result{Targets: targets, Duration: time.Since(start), Success: err == nil}, err
-	}
-	builder, err := NewConfiguredBuilder(opts.Config.Toolchain, platform, opts.Config.Dir, opts.Verbosity, opts.Jobs, opts.KeepGoing)
-	if err != nil {
-		return nil, err
-	}
-	return builder.Build(ctx, opts)
+	return build(ctx, opts, platform, nil)
 }
 
-// Build builds all targets in dependency order
-func (b *Builder) Build(ctx context.Context, opts Options) (result *Result, err error) {
+// Build builds all targets in dependency order with the configured builder.
+func (b *Builder) Build(ctx context.Context, opts Options) (*Result, error) {
+	return build(ctx, opts, b.target, b)
+}
+
+// Check the whole selection before discovering compilers or preparing outputs.
+func build(ctx context.Context, opts Options, platform toolchain.Platform, b *Builder) (result *Result, err error) {
 	start := time.Now()
-	if err := PrepareBuildTree(opts.Config.BuildRoot, opts.BuildDir); err != nil {
-		return nil, err
-	}
-	if err := plan.ResolveStdModules(ctx, b.toolchain, opts.Config); err != nil {
-		return nil, err
-	}
 	for _, target := range opts.Targets {
 		if _, ok := opts.Config.Targets[target]; !ok {
 			return nil, fmt.Errorf("target %q not found", target)
@@ -184,7 +158,31 @@ func (b *Builder) Build(ctx context.Context, opts Options) (result *Result, err 
 	}
 	selected, hostTargets := plan.SelectTargets(opts.Config, opts.Targets)
 	hostTargets = append(hostTargets, opts.HostTargets...)
-	if err := plan.CheckOutputs(opts.Config, selected, opts.BuildDir, opts.Variant, b.target, hostTargets...); err != nil {
+	if err := plan.CheckOutputs(opts.Config, selected, opts.BuildDir, opts.Variant, platform, hostTargets...); err != nil {
+		return nil, err
+	}
+	if b == nil {
+		onlyHost := len(hostTargets) > 0
+		for name := range selected {
+			target := opts.Config.Targets[name]
+			if target.Type != "task" || len(externalDependencies(opts.Config, target)) > 0 {
+				onlyHost = false
+				break
+			}
+		}
+		if onlyHost {
+			targets, err := buildHostTargets(ctx, opts, hostTargets)
+			return &Result{Targets: targets, Duration: time.Since(start), Success: err == nil}, err
+		}
+		b, err = NewConfiguredBuilder(opts.Config.Toolchain, platform, opts.Config.Dir, opts.Verbosity, opts.Jobs, opts.KeepGoing)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if err := PrepareBuildTree(opts.Config.BuildRoot, opts.BuildDir); err != nil {
+		return nil, err
+	}
+	if err := plan.ResolveStdModules(ctx, b.toolchain, opts.Config); err != nil {
 		return nil, err
 	}
 	var hostResults []TargetResult

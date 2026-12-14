@@ -153,9 +153,9 @@ func TestCLI_CrossBuildChecksHostOutputsBeforeBuilding(t *testing.T) {
 	}
 	t.Chdir(t.TempDir())
 	t.Setenv(config.VariantEnvVar, "")
-	cross := runtime.GOOS + "-amd64"
-	if runtime.GOARCH == "amd64" {
-		cross = runtime.GOOS + "-arm64"
+	cross := "linux-arm64"
+	if toolchain.HostPlatform().String() == cross {
+		cross = "linux-amd64"
 	}
 	project := `name: "conflict"
 targets: {
