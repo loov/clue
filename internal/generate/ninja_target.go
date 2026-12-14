@@ -73,10 +73,18 @@ func generateTargetBuilds(file *ninja.File, opts NinjaOptions, variant string, v
 		}
 		return expanded.Outputs, nil
 	}
+	originalSources := target.Sources
 	var err error
 	target, err = plan.PrepareUnityTarget(target, opts.BuildDir, variant)
 	if err != nil {
 		return nil, err
+	}
+	if opts.generated != nil && target.Unity != nil {
+		for _, source := range target.Sources {
+			if !slices.Contains(originalSources, source) {
+				opts.generated[ninjaPathLocal(source)] = true
+			}
+		}
 	}
 	targetPlan, err := plan.ForTarget(opts.Config, target, variantConfig, opts.BuildDir, variant, opts.Platform)
 	if err != nil {

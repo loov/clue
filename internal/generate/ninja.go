@@ -31,6 +31,7 @@ type NinjaOptions struct {
 	// Regenerate are the clue arguments that write OutputPath again; when
 	// set, ninja reruns them once a file the configuration uses changes.
 	Regenerate []string
+	generated  map[string]bool // extra outputs of the regeneration rule, shared across variants
 }
 
 // Ninja creates a build.ninja file for the project
@@ -160,7 +161,7 @@ func WriteNinjaTo(ctx context.Context, w io.Writer, opts NinjaOptions) error {
 	file = append(file, ninja.Pool{Name: "fetch", Depth: 1})
 	file = append(file, ninja.Build{Rule: "phony", Out: []string{"force_external"}})
 	if len(opts.Regenerate) > 0 {
-		addRegeneration(&file, opts)
+		opts.generated = make(map[string]bool)
 	}
 
 	targetOrder, err := config.ComputeBuildOrder(opts.Config)
@@ -180,6 +181,10 @@ func WriteNinjaTo(ctx context.Context, w io.Writer, opts NinjaOptions) error {
 			return err
 		}
 		variantOutputs[variant] = outputs
+	}
+
+	if opts.generated != nil {
+		addRegeneration(&file, opts)
 	}
 
 	// Phony targets
@@ -245,7 +250,7 @@ func addRegeneration(file *ninja.File, opts NinjaOptions) {
 		Name: "regen", Command: "$clue " + ninjaShellCommand(opts.Regenerate), Description: "REGENERATE $out",
 		// Restat: clue leaves an unchanged Ninja file as it is.
 		Generator: true, Restat: true,
-	}, ninja.Build{Rule: "regen", Out: []string{relative(opts.OutputPath)}, In: inputs})
+	}, ninja.Build{Rule: "regen", Out: []string{relative(opts.OutputPath)}, OutImplicit: slices.Sorted(maps.Keys(opts.generated)), In: inputs})
 }
 
 // escapeBuildPaths applies ninja's path escaping ("$", ":", space, newline) to

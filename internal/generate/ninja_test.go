@@ -118,9 +118,13 @@ func TestNinja_CompilesGeneratedUnitySources(t *testing.T) {
 	var output bytes.Buffer
 	if err := WriteNinjaTo(t.Context(), &output, NinjaOptions{
 		Config: cfg, Variants: []string{"debug"}, BuildDir: filepath.Join(dir, ".build"), Toolchain: "clang",
+		OutputPath: "build.ninja", Regenerate: []string{"generate", "ninja"},
 		Platform: toolchain.Platform{OS: "linux", Arch: "amd64"},
 	}); err != nil {
 		t.Fatal(err)
+	}
+	if !strings.Contains(output.String(), "unity-cpp-001.cpp: regen") {
+		t.Fatalf("missing producer for unity file:\n%s", output.String())
 	}
 	if got := strings.Count(output.String(), "unity-cpp-001.cpp"); got < 2 {
 		t.Fatalf("Ninja output does not compile the generated unity source:\n%s", output.String())
