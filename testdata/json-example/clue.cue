@@ -10,6 +10,6 @@ targets: {
 		name:    "json-example"
 		type:    "executable"
 		sources: ["main.cpp"]
-		includes: ["vendor"]
+		systemIncludes: ["vendor"]
 	}
 }

@@ -133,7 +133,8 @@ targets: {
 }`, runtime.GOOS, runtime.GOARCH)
 	for path, body := range map[string]string{
 		"clue.cue": project, "helper.c": "int main(void){return 0;}",
-		"check.c": `#include <stdio.h>
+		"check.c": `#define _CRT_SECURE_NO_WARNINGS
+#include <stdio.h>
 #include <stdlib.h>
 int main(int argc,char **argv){return argc != 2 || !getenv("EXPECTED") || !fopen(argv[1],"rb");}`,
 	} {

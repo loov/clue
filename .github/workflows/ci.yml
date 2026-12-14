@@ -56,6 +56,20 @@ jobs:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
+      - name: Install Clang 22 for the Visual Studio standard library
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $installer = "$env:RUNNER_TEMP\llvm.exe"
+          curl.exe -fL --retry 3 -o $installer https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/LLVM-22.1.8-win64.exe
+          if ((Get-FileHash $installer -Algorithm SHA256).Hash -ne '16e5709785fef73c854646241c4a92c5cd574318d1b33c63330dd7721903e55c') {
+            throw 'Unexpected LLVM installer checksum'
+          }
+          $llvm = "$env:RUNNER_TEMP\llvm22"
+          $install = Start-Process $installer -ArgumentList "/S /D=$llvm" -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "LLVM install failed with exit code $($install.ExitCode)" }
+          & "$llvm\bin\clang++.exe" --version
+          "$llvm\bin" >> $env:GITHUB_PATH
       - name: Install Zig for cross-compilation tests
         if: runner.os == 'macOS'
         run: |
