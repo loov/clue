@@ -794,7 +794,8 @@ func TestNinja_MSVCUsesNativeSyntax(t *testing.T) {
 	}
 	content := buf.String()
 	checks := []string{
-		`command = set "VSLANG=1033"&& "$cc" @$object.rsp`,
+		`command = cmd /d /c set "VSLANG=1033"&& "$cc" @$object.rsp`,
+		`command = cmd /d /c set "VSLANG=1033"&& "$cxx" @$out.rsp`,
 		"rspfile_content = $args",
 		"deps = msvc",
 		`/Iinclude "/IC:/Program Files/VS/include" /IC:/SDK/include /DBUILDING_LIB /std:c++20`,

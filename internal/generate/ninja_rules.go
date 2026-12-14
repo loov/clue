@@ -31,19 +31,21 @@ func addNinjaRules(file *ninja.File, msvc, launcher bool) {
 		cc, cxx = "$cc_compile", "$cxx_compile"
 	}
 	if msvc {
+		// Ninja starts Windows commands directly. set and && need cmd.exe.
+		const english = `cmd /d /c set "VSLANG=1033"&& `
 		*file = append(*file,
 			ninja.Rule{
-				Name: "cc", Command: `set "VSLANG=1033"&& ` + cc + ` @$object.rsp`, Rspfile: "$object.rsp", RspfileContent: "$args", Deps: ninja.DepsMSVC,
+				Name: "cc", Command: english + cc + ` @$object.rsp`, Rspfile: "$object.rsp", RspfileContent: "$args", Deps: ninja.DepsMSVC,
 				MSVCDepsPrefix: "Note: including file:", Description: "CC $out",
 			},
 			ninja.Rule{
-				Name: "cxx", Command: `set "VSLANG=1033"&& ` + cxx + ` @$object.rsp`, Rspfile: "$object.rsp", RspfileContent: "$args", Deps: ninja.DepsMSVC,
+				Name: "cxx", Command: english + cxx + ` @$object.rsp`, Rspfile: "$object.rsp", RspfileContent: "$args", Deps: ninja.DepsMSVC,
 				MSVCDepsPrefix: "Note: including file:", Description: "CXX $out",
 			},
 			ninja.Rule{Name: "link", Command: `"$link" @$out.rsp`, Rspfile: "$out.rsp", RspfileContent: "$args", Description: "LINK $out"},
 			ninja.Rule{Name: "link_shared", Command: `"$link" @$out.rsp`, Rspfile: "$out.rsp", RspfileContent: "$args", Description: "LINK_SHARED $out"},
 			ninja.Rule{Name: "ar", Command: `"$ar" $args`, Description: "LIB $out"},
-			ninja.Rule{Name: "header_unit", Command: `set "VSLANG=1033"&& "$cxx" @$out.rsp`, Deps: ninja.DepsMSVC, MSVCDepsPrefix: "Note: including file:", Rspfile: "$out.rsp", RspfileContent: "$huflags", Description: "HEADER_UNIT $out"},
+			ninja.Rule{Name: "header_unit", Command: english + `"$cxx" @$out.rsp`, Deps: ninja.DepsMSVC, MSVCDepsPrefix: "Note: including file:", Rspfile: "$out.rsp", RspfileContent: "$huflags", Description: "HEADER_UNIT $out"},
 		)
 	} else {
 		// ar updates archives in place and would keep removed members.
