@@ -45,7 +45,7 @@ func (b *Builder) buildCustomTarget(ctx context.Context, opts Options, target co
 	}
 	err = b.runCustomCommand(ctx, target)
 	// The command may have written headers that were checked before it ran.
-	b.cacheManager.ForgetStats()
+	b.cacheManager.ForgetStats(target.Outputs...)
 	if err != nil {
 		return nil, fmt.Errorf("running custom target %q: %w", target.Name, err)
 	}

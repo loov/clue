@@ -79,6 +79,7 @@ type statResult struct {
 type fileHash struct {
 	size    int64
 	modTime time.Time
+	change  int64
 	hash    string
 }
 
@@ -131,7 +132,7 @@ func (cm *Manager) loadManifest() error {
 	}
 	for _, record := range file.Files {
 		if record.Hash != "" {
-			cm.hashes[record.Path] = fileHash{size: record.Size, modTime: time.Unix(0, record.ModTime), hash: record.Hash}
+			cm.hashes[record.Path] = fileHash{size: record.Size, modTime: time.Unix(0, record.ModTime), change: record.Change, hash: record.Hash}
 			cm.recorded[record.Path] = record.Hash
 		}
 	}
@@ -175,7 +176,7 @@ func (cm *Manager) Flush() error {
 }
 
 // hash returns a file's content hash. Every source includes mostly the same
-// headers, so a hash is reused while the file's size and modification time
+// headers, so a hash is reused while the file's size and timestamps
 // are unchanged.
 func (cm *Manager) hash(path string) (string, error) {
 	info, err := cm.stat(path)
@@ -205,7 +206,7 @@ func (cm *Manager) stat(path string) (os.FileInfo, error) {
 
 // ForgetStats drops the remembered file states, for after a command that may
 // have written sources or headers, such as a custom target's.
-func (cm *Manager) ForgetStats() {
+func (cm *Manager) ForgetStats(outputs ...string) {
 	if cm == nil {
 		return
 	}
@@ -213,6 +214,22 @@ func (cm *Manager) ForgetStats() {
 	clear(cm.stats)
 	cm.statGeneration++
 	cm.statMu.Unlock()
+	cm.hashMu.Lock()
+	defer cm.hashMu.Unlock()
+	clear(cm.includes)
+	// Generators may preserve both size and mtime. Invalidate all spellings
+	// of each output even on filesystems without a change timestamp.
+	if len(outputs) > 0 {
+		written := make(map[string]bool, len(outputs))
+		for _, output := range outputs {
+			written[cm.abs(output)] = true
+		}
+		for name := range cm.hashes {
+			if written[cm.abs(name)] {
+				delete(cm.hashes, name)
+			}
+		}
+	}
 }
 
 // hashFile returns the content hash of path, whose state is info.
@@ -220,7 +237,8 @@ func (cm *Manager) hashFile(path string, info os.FileInfo) (string, error) {
 	cm.hashMu.Lock()
 	cached, ok := cm.hashes[path]
 	cm.hashMu.Unlock()
-	if ok && cached.size == info.Size() && cached.modTime.Equal(info.ModTime()) {
+	changed := changeTime(info)
+	if ok && cached.size == info.Size() && cached.modTime.Equal(info.ModTime()) && cached.change == changed {
 		return cached.hash, nil
 	}
 	hash, err := ComputeFileHash(path)
@@ -228,7 +246,7 @@ func (cm *Manager) hashFile(path string, info os.FileInfo) (string, error) {
 		return "", err
 	}
 	cm.hashMu.Lock()
-	cm.hashes[path] = fileHash{size: info.Size(), modTime: info.ModTime(), hash: hash}
+	cm.hashes[path] = fileHash{size: info.Size(), modTime: info.ModTime(), change: changed, hash: hash}
 	cm.hashMu.Unlock()
 	// Save the new hash, so the next run need not read the file again.
 	cm.mu.Lock()
@@ -238,7 +256,7 @@ func (cm *Manager) hashFile(path string, info os.FileInfo) (string, error) {
 }
 
 // Hash returns a file's content hash, reusing the hash recorded for it
-// while its size and modification time are unchanged. It checks the file
+// while its size and timestamps are unchanged. It checks the file
 // afresh, as for link inputs that the build has just written. A nil manager
 // hashes the file.
 func (cm *Manager) Hash(path string) (string, error) {
@@ -253,7 +271,7 @@ func (cm *Manager) Hash(path string) (string, error) {
 }
 
 // manifestVersion identifies the manifest layout; other versions are ignored.
-const manifestVersion = 6
+const manifestVersion = 7
 
 // manifestFile is the manifest on disk. Every file path appears once, in
 // Files, with the content hash last computed for it and the size and
@@ -269,6 +287,7 @@ type fileRecord struct {
 	Path    string `json:"path"`
 	Size    int64  `json:"size,omitzero"`
 	ModTime int64  `json:"mtime,omitzero"` // Unix nanoseconds
+	Change  int64  `json:"ctime,omitzero"`
 	Hash    string `json:"hash,omitzero"`
 }
 
@@ -284,6 +303,7 @@ func (cm *Manager) saveManifest() error {
 		cm.hashMu.Lock()
 		if known, ok := cm.hashes[path]; ok {
 			record.Size, record.ModTime, record.Hash = known.size, known.modTime.UnixNano(), known.hash
+			record.Change = known.change
 		}
 		cm.hashMu.Unlock()
 		index[path] = len(file.Files)
@@ -334,10 +354,29 @@ func (cm *Manager) changedHeader(headers []string) string {
 
 // headersDigest hashes the headers' paths and current contents. It fails
 // when a header can no longer be read, and then names that header.
-func (cm *Manager) headersDigest(headers []string) (string, string, error) {
+func (cm *Manager) headersDigest(headers []string, started time.Time) (string, string, error) {
 	var buffer strings.Builder
 	for _, header := range headers {
 		hash, err := cm.hash(header)
+		if !started.IsZero() {
+			// Check after hashing. A rename can preserve an old modification
+			// time, but changes the file's status time or its parent directory.
+			info, statErr := os.Stat(header)
+			if statErr != nil {
+				return "", header, statErr
+			}
+			changed := changeTime(info)
+			if changed == 0 {
+				dir, dirErr := os.Stat(filepath.Dir(header))
+				if dirErr != nil {
+					return "", header, dirErr
+				}
+				changed = dir.ModTime().UnixNano()
+			}
+			if info.ModTime().After(started) || changed > started.UnixNano() {
+				return "", header, fmt.Errorf("header %q changed during compilation", header)
+			}
+		}
 		if err != nil {
 			return "", header, err
 		}
@@ -435,7 +474,7 @@ func (cm *Manager) NeedsRebuild(
 	}
 
 	// Check the headers the source included
-	digest, missing, err := cm.headersDigest(entry.Key.Headers)
+	digest, missing, err := cm.headersDigest(entry.Key.Headers, time.Time{})
 	if err != nil {
 		return true, ReasonHeaderChanged, missing
 	}
@@ -522,16 +561,9 @@ func (cm *Manager) StoreResult(
 		if cm.abs(dep) == absSource {
 			continue // the source file itself
 		}
-		info, err := cm.stat(dep)
-		if err != nil {
-			return err
-		}
-		if info.ModTime().After(before.started) {
-			return fmt.Errorf("header %q changed during compilation", dep)
-		}
 		headers = append(headers, dep)
 	}
-	digest, _, err := cm.headersDigest(headers)
+	digest, _, err := cm.headersDigest(headers, before.started)
 	if err != nil {
 		return fmt.Errorf("failed to hash headers: %w", err)
 	}

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 
 	"github.com/loov/clue/internal/config"
 	"github.com/loov/clue/internal/plan"
@@ -446,7 +447,7 @@ func TestEditDuringColdCompilation(t *testing.T) {
 				"value.h": "#define VALUE 1",
 				"launch.sh": `"$@" || exit 1
 if [ -f edit ]; then
-	cat edit > "$EDIT_FILE" && mv edit done
+	mv edit "$EDIT_FILE"
 fi`,
 			} {
 				if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
@@ -459,6 +460,11 @@ fi`,
 				edit = "int main(void){return 0;}"
 			}
 			if err := os.WriteFile("edit", []byte(edit), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			// Preserve a timestamp from before the compiler started.
+			past := time.Now().Add(-time.Hour)
+			if err := os.Chtimes("edit", past, past); err != nil {
 				t.Fatal(err)
 			}
 			cfg := &config.Config{Toolchain: config.Toolchain{Compiler: "clang", Launcher: []string{"sh", "launch.sh"}}, Targets: map[string]config.Target{
@@ -510,5 +516,35 @@ func TestRebuildWhenCompilerIncludeIsShadowed(t *testing.T) {
 				t.Fatalf("new header ignored: %v", err)
 			}
 		}
+	}
+}
+
+func TestGeneratedHeaderPreservesTimestamp(t *testing.T) {
+	testclue.SkipIfNoClang(t)
+	if runtime.GOOS == "windows" {
+		t.Skip("uses cp -p")
+	}
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("main.c", []byte("#include \"generated.h\"\nint main(void){return VALUE;}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg := &config.Config{Toolchain: config.Toolchain{Compiler: "clang"}, Targets: map[string]config.Target{
+		"app": {Name: "app", Type: "executable", Sources: []string{"main.c"}, Depends: []string{"gen"}},
+	}}
+	past := time.Now().Add(-time.Hour)
+	for i, src := range []string{"a.h", "b.h"} {
+		if err := os.WriteFile(src, fmt.Appendf(nil, "#define VALUE %d\n", 1-i), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(src, past, past); err != nil {
+			t.Fatal(err)
+		}
+		cfg.Targets["gen"] = config.Target{Name: "gen", Type: "custom", Inputs: []string{src}, Command: []string{"cp", "-p", src, "generated.h"}, Outputs: []string{"generated.h"}}
+		if _, err := Build(t.Context(), Options{Config: cfg, Variant: "debug", BuildDir: ".build", Jobs: 1}, toolchain.HostPlatform()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := exec.Command(filepath.Join(".build", "debug", "bin", "app")).Run(); err != nil {
+		t.Fatalf("used old header: %v", err)
 	}
 }
