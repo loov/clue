@@ -816,7 +816,7 @@ targets: plugin_vst3: {type: "bundle", depends: [deps.clapWrapper.lib.vst3], bun
 
 A description package can also offer templates to its consumers, as CMake modules do for CMake
 projects. With CUE's experimental functions, a template is a function with declared parameters,
-required ones marked `!`, optional ones `?`, and defaults. Clue uses CUE v0.18.0-alpha.2, and
+required ones marked `!`, optional ones `?`, and defaults. Clue uses CUE v0.18.0, and
 projects get its language version:
 
 ```cue
