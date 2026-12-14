@@ -45,7 +45,7 @@ func Clean(opts CleanOptions) (*CleanResult, error) {
 	}
 
 	// Check if path exists
-	_, err := os.Lstat(targetPath)
+	info, err := os.Lstat(targetPath)
 	existed := err == nil
 	if err != nil && !os.IsNotExist(err) {
 		return nil, fmt.Errorf("failed to inspect %s: %w", targetPath, err)
@@ -53,6 +53,11 @@ func Clean(opts CleanOptions) (*CleanResult, error) {
 
 	// Remove if it exists
 	if existed {
+		if info.IsDir() {
+			if err := checkCleanDir(targetPath, info); err != nil {
+				return nil, err
+			}
+		}
 		if err := os.RemoveAll(targetPath); err != nil {
 			return nil, fmt.Errorf("failed to remove %s: %w", targetPath, err)
 		}
@@ -62,4 +67,39 @@ func Clean(opts CleanOptions) (*CleanResult, error) {
 		Path:    targetPath,
 		Existed: existed,
 	}, nil
+}
+
+// Compare directory identities so aliases of the project and its parents
+// cannot turn a clean into removal of the source tree.
+func checkCleanDir(path string, target os.FileInfo) error {
+	project, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	dir, err := filepath.EvalSymlinks(project)
+	if err != nil {
+		return err
+	}
+	for {
+		info, err := os.Stat(dir)
+		if err != nil {
+			return err
+		}
+		if os.SameFile(target, info) {
+			return fmt.Errorf("refusing to clean %q containing project %q", path, project)
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break
+		}
+		dir = parent
+	}
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	if filepath.Dir(absolute) == absolute {
+		return fmt.Errorf("refusing to clean filesystem root %q", path)
+	}
+	return nil
 }

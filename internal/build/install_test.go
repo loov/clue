@@ -59,3 +59,23 @@ func TestInstallTargets_DoesNotReorderCallerSelection(t *testing.T) {
 		t.Fatalf("requested mutated to %v", requested)
 	}
 }
+
+func TestInstallPreservesSourceFile(t *testing.T) {
+	header := filepath.Join(t.TempDir(), "api.h")
+	if err := os.WriteFile(header, []byte("int api(void);"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, dst := range []string{header, header + ".alias"} {
+		if dst != header {
+			if err := os.Link(header, dst); err != nil {
+				t.Skipf("hard links unavailable: %v", err)
+			}
+		}
+		if err := copyInstallFile(header, dst); err != nil {
+			t.Fatal(err)
+		}
+		if data, err := os.ReadFile(header); err != nil || string(data) != "int api(void);" {
+			t.Fatalf("source header = %q, %v", data, err)
+		}
+	}
+}

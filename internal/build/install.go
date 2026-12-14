@@ -142,6 +142,13 @@ func copyInstallFile(source, destination string) error {
 	if err != nil {
 		return err
 	}
+	if existing, err := os.Stat(destination); err == nil {
+		if os.SameFile(info, existing) {
+			return nil
+		}
+	} else if !os.IsNotExist(err) {
+		return err
+	}
 	if err := os.MkdirAll(filepath.Dir(destination), 0o755); err != nil {
 		return err
 	}

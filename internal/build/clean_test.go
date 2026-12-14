@@ -210,3 +210,27 @@ func TestClean_RejectsUnsafeVariant(t *testing.T) {
 		t.Errorf("Clean touched a path outside the build directory: %v", err)
 	}
 }
+
+func TestCleanProtectsProjectAndParents(t *testing.T) {
+	parent := t.TempDir()
+	project := filepath.Join(parent, "project")
+	if err := os.Mkdir(project, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(project)
+	for _, target := range []string{project, parent, "."} {
+		if _, err := Clean(CleanOptions{BuildDir: target, All: true}); err == nil {
+			t.Fatalf("allowed cleaning %q", target)
+		}
+	}
+	alias := filepath.Join(parent, "alias")
+	if err := os.Symlink(parent, alias); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	if _, err := Clean(CleanOptions{BuildDir: alias, Variant: "project"}); err == nil {
+		t.Fatal("allowed cleaning project through a symlink")
+	}
+	if _, err := os.Stat(project); err != nil {
+		t.Fatal(err)
+	}
+}
