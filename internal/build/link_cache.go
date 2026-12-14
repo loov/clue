@@ -3,6 +3,8 @@ package build
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -75,10 +77,43 @@ func hashFiles(hashes *cache.Manager, inputs []string) ([]linkInput, error) {
 	files := make([]linkInput, 0, len(inputs))
 	for _, path := range inputs {
 		hash, err := hashes.Hash(path)
+		if err == nil {
+			files = append(files, linkInput{Path: path, Hash: hash})
+			continue
+		}
+		if info, statErr := os.Lstat(path); statErr != nil || !info.IsDir() {
+			return nil, err
+		}
+		// A custom command can produce a directory. Record its tree in
+		// lexical order, including empty directories and link destinations.
+		err = filepath.WalkDir(path, func(name string, entry fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			var digest string
+			switch {
+			case entry.IsDir():
+				digest = "dir"
+			case entry.Type()&os.ModeSymlink != 0:
+				dest, err := os.Readlink(name)
+				if err != nil {
+					return err
+				}
+				digest = "link:" + dest
+			case entry.Type().IsRegular():
+				digest, err = hashes.Hash(name)
+				if err != nil {
+					return err
+				}
+			default:
+				return fmt.Errorf("cannot fingerprint special file %q", name)
+			}
+			files = append(files, linkInput{Path: name, Hash: digest})
+			return nil
+		})
 		if err != nil {
 			return nil, err
 		}
-		files = append(files, linkInput{Path: path, Hash: hash})
 	}
 	return files, nil
 }

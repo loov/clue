@@ -3,12 +3,14 @@ package build
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/loov/clue/internal/config"
 	"github.com/loov/clue/internal/plan"
+	"github.com/loov/clue/internal/testclue"
 	"github.com/loov/clue/internal/toolchain"
 )
 
@@ -194,5 +196,33 @@ func TestCustomTargetRetriesAfterFailedWrite(t *testing.T) {
 		if data, err := os.ReadFile("output"); err != nil || string(data) != input {
 			t.Fatalf("input %q left output %q, %v", input, data, err)
 		}
+	}
+}
+
+func TestCustomDirectoryOutput(t *testing.T) {
+	testclue.SkipIfNoClang(t)
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a shell command")
+	}
+	t.Chdir(t.TempDir())
+	target := config.Target{
+		Name: "gen", Type: "custom", Outputs: []string{"generated"},
+		Command: []string{"sh", "-c", "mkdir -p generated/sub && echo data > generated/sub/file && echo ran >> runs"},
+	}
+	cfg := &config.Config{Toolchain: config.Toolchain{Compiler: "clang"}, Targets: map[string]config.Target{"gen": target}}
+	build := func() {
+		t.Helper()
+		if _, err := Build(t.Context(), Options{Config: cfg, Variant: "debug", BuildDir: ".build", Jobs: 1}, toolchain.HostPlatform()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	build()
+	build()
+	if err := os.WriteFile(filepath.Join("generated", "sub", "file"), []byte("tampered"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	build()
+	if data, err := os.ReadFile("runs"); err != nil || string(data) != "ran\nran\n" {
+		t.Fatalf("runs = %q, %v", data, err)
 	}
 }
