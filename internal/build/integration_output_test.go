@@ -168,9 +168,13 @@ func TestCrossTargetModulesAndHeaderUnits(t *testing.T) {
 		Toolchain: config.Toolchain{Compiler: "clang", CXXStd: "c++20"},
 		Targets: map[string]config.Target{
 			"math": {Name: "math", Type: "static_library", Sources: []string{moduleSource, partitionSource}, WarningsAsErrors: &warningsAsErrors},
-			"app": {
-				Name: "app", Type: "executable", Sources: []string{mainSource}, Depends: []string{"math"},
+			"headers": {
+				Name: "headers", Type: "interface_library",
 				HeaderUnits: []config.HeaderUnit{{Name: "answer.hpp", Path: headerSource}}, WarningsAsErrors: &warningsAsErrors,
+			},
+			"app": {
+				Name: "app", Type: "executable", Sources: []string{mainSource}, Depends: []string{"math", "headers"},
+				WarningsAsErrors: &warningsAsErrors,
 			},
 		},
 		Variants: map[string]config.Variant{"debug": {Name: "debug"}}, ActiveVariant: config.Variant{Name: "debug"},
@@ -362,5 +366,69 @@ targets: {
 		Config: cfg, Variant: "debug", BuildDir: cfg.BuildDir, Targets: []string{"plugin"}, Verbosity: VerbosityQuiet, Jobs: 1,
 	}, toolchain.HostPlatform()); err != nil {
 		t.Fatalf("linking shared library before its static callback provider: %v", err)
+	}
+}
+
+func TestRebuildAfterPartialCompileFailure(t *testing.T) {
+	testclue.SkipIfNoClang(t)
+	t.Chdir(t.TempDir())
+	cfg := &config.Config{Targets: map[string]config.Target{
+		"app": {Name: "app", Type: "executable", Sources: []string{"main.c", "value.c"}},
+	}}
+	opts := Options{Config: cfg, Variant: "debug", BuildDir: ".build", Jobs: 2, KeepGoing: true}
+	for _, broken := range []bool{false, true, false} {
+		main, value := "int value(void); int main(void) { return value(); }", "int value(void) { return 0; }"
+		if broken {
+			main, value = "#error broken", "int value(void) { return 1; }"
+		}
+		for name, content := range map[string]string{"main.c": main, "value.c": value} {
+			if err := os.WriteFile(name, []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		result, err := Build(t.Context(), opts, toolchain.HostPlatform())
+		if (err != nil) != broken {
+			t.Fatalf("broken=%v, build error = %v", broken, err)
+		}
+		if !broken {
+			if err := exec.Command(result.Targets[0].Output).Run(); err != nil {
+				t.Fatalf("wrong object after revert: %v", err)
+			}
+		}
+	}
+}
+
+func TestRebuildModuleImportersInOneBuild(t *testing.T) {
+	testclue.SkipIfNoClangPP(t)
+	t.Chdir(t.TempDir())
+	cfg := &config.Config{
+		Toolchain: config.Toolchain{Compiler: "clang", CXXStd: "c++20"},
+		Targets: map[string]config.Target{
+			"app": {Name: "app", Type: "executable", Sources: []string{"main.cpp", "math.cppm", "value.cppm"}, WarningsAsErrors: new(false)},
+		},
+	}
+	opts := Options{Config: cfg, Variant: "debug", BuildDir: ".build", Jobs: 2}
+	for file, source := range map[string]string{
+		"main.cpp":  "import math;\nint main() { return answer; }\n",
+		"math.cppm": "export module math;\nimport value;\nexport constexpr int answer = number;\n",
+	} {
+		if err := os.WriteFile(file, []byte(source), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, want := range []int{1, 1, 2} {
+		src := fmt.Sprintf("export module value;\nexport constexpr int number = %d;\n", want)
+		if err := os.WriteFile("value.cppm", []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		result, err := Build(t.Context(), opts, toolchain.HostPlatform())
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(result.Targets[0].Output)
+		var exit *exec.ExitError
+		if err := cmd.Run(); !errors.As(err, &exit) || exit.ExitCode() != want {
+			t.Fatalf("importer returned %v, want exit %d", err, want)
+		}
 	}
 }

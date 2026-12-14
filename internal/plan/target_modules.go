@@ -95,6 +95,23 @@ func ResolveModules(tc toolchain.Toolchain, sources []string, bmiDir string, ava
 			modules.provided[dependency.Provides] = output
 		}
 	}
+	// Importers also need the module files their direct imports load.
+	requires := make(map[string][]string)
+	for _, source := range ordered {
+		module, ok := modules.bySource[source]
+		if !ok {
+			continue
+		}
+		for _, name := range module.Requires {
+			if indirect := requires[name]; len(indirect) > 0 {
+				module.Requires = appendUnique(module.Requires, indirect...)
+			}
+		}
+		modules.bySource[source] = module
+		if module.Provides != "" {
+			requires[module.Provides] = module.Requires
+		}
+	}
 	if tc.Name() == "gcc" && (len(modules.outputs) > 0 || len(dependencies) > 0) {
 		modules.mapper = filepath.Join(bmiDir, "modules.mapper")
 		if err := writeModuleMapper(modules.mapper, modules.outputs); err != nil {

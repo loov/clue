@@ -181,7 +181,7 @@ func TestStoreResult_PersistsCompileInputs(t *testing.T) {
 		t.Fatalf("StoreResult failed: %v", err)
 	}
 
-	if _, ok := cm.manifest[cm.cacheEntryID(srcPath, objPath)]; !ok {
+	if _, ok := cm.manifest[cm.abs(objPath)]; !ok {
 		t.Error("stored result is missing from the manifest")
 	}
 
@@ -813,5 +813,30 @@ func TestManagerRemembersStatsUntilForgotten(t *testing.T) {
 	cm.ForgetStats()
 	if _, err := cm.stat(header); err != nil {
 		t.Fatalf("stat after ForgetStats = %v, want the new header", err)
+	}
+}
+
+func TestObjectHasOneCurrentSource(t *testing.T) {
+	t.Chdir(t.TempDir())
+	cm, err := NewManager("build")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, source := range []string{"a.c", "b.c"} {
+		for path, content := range map[string]string{source: "int x;", "same.o": source, "same.d": "same.o: " + source} {
+			if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := cm.StoreResult(source, "same.o", "same.d", nil, nil, os.Args[0]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if rebuild, _, _ := cm.NeedsRebuild("a.c", "same.o", nil, nil, os.Args[0], false); !rebuild {
+		t.Fatal("reused b.c's object for a.c")
+	}
+	cm.InvalidateObject("same.o")
+	if rebuild, _, _ := cm.NeedsRebuild("b.c", "same.o", nil, nil, os.Args[0], false); !rebuild {
+		t.Fatal("reused invalidated object")
 	}
 }

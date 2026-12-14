@@ -20,6 +20,7 @@ import (
 
 // Entry represents a cached compilation result
 type Entry struct {
+	SourcePath  string    `json:"source_path"`
 	Key         CacheKey  `json:"key"`
 	ObjectPath  string    `json:"object_path"`
 	DepFilePath string    `json:"dep_file_path"`
@@ -47,7 +48,7 @@ type Manager struct {
 	cacheDir     string           // e.g., .build/cache
 	manifestPath string           // e.g., .build/cache/manifest.json
 	mu           sync.Mutex       // guards manifest and dirty; targets build concurrently
-	manifest     map[string]Entry // source and object path -> entry
+	manifest     map[string]Entry // object path -> entry
 	dirty        bool             // manifest has entries not yet written by Flush
 
 	hashMu   sync.Mutex
@@ -252,7 +253,7 @@ func (cm *Manager) Hash(path string) (string, error) {
 }
 
 // manifestVersion identifies the manifest layout; other versions are ignored.
-const manifestVersion = 2
+const manifestVersion = 3
 
 // manifestFile is the manifest on disk. Every file path appears once, in
 // Files, with the content hash last computed for it and the size and
@@ -381,9 +382,9 @@ func (cm *Manager) NeedsRebuild(
 
 	// Check if we have a cache entry
 	cm.mu.Lock()
-	entry, exists := cm.manifest[cm.cacheEntryID(source, objectPath)]
+	entry, exists := cm.manifest[cm.abs(objectPath)]
 	cm.mu.Unlock()
-	if !exists {
+	if !exists || entry.SourcePath != cm.abs(source) {
 		return true, ReasonNotCached, ""
 	}
 
@@ -538,6 +539,7 @@ func (cm *Manager) StoreResult(
 
 	// Create cache entry
 	entry := Entry{
+		SourcePath:  absSource,
 		Key:         key,
 		ObjectPath:  objectPath,
 		DepFilePath: depFilePath,
@@ -546,7 +548,7 @@ func (cm *Manager) StoreResult(
 
 	// Store in manifest; Flush writes it
 	cm.mu.Lock()
-	cm.manifest[cm.cacheEntryID(source, objectPath)] = entry
+	cm.manifest[cm.abs(objectPath)] = entry
 	cm.dirty = true
 	cm.mu.Unlock()
 	return nil
@@ -621,6 +623,11 @@ func uniqueStrings(values []string) []string {
 	return result
 }
 
-func (cm *Manager) cacheEntryID(source, objectPath string) string {
-	return cm.abs(source) + "\x00" + cm.abs(objectPath)
+// InvalidateObject forgets the previous result before a compiler can overwrite it,
+// even if the command fails or its new dependencies cannot be recorded.
+func (cm *Manager) InvalidateObject(objectPath string) {
+	cm.mu.Lock()
+	defer cm.mu.Unlock()
+	delete(cm.manifest, cm.abs(objectPath))
+	cm.dirty = true
 }

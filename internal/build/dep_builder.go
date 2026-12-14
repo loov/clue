@@ -185,6 +185,7 @@ func (db *depBuilder) BuildDep(ctx context.Context, dep deps.Dependency, sourceP
 			if !needsRebuild {
 				continue
 			}
+			db.cache.InvalidateObject(objPath)
 		}
 		toCompile = append(toCompile, pending{opts: compileOpts, inputs: cacheInputs, tool: compilerPath})
 	}

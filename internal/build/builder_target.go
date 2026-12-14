@@ -116,15 +116,9 @@ func (b *Builder) buildTarget(ctx context.Context, opts Options, target config.T
 		}
 	}
 
-	// Module providers precede consumers; non-module sources retain their order.
-	sourcesToCompile := target.Sources
-	if modules.ModuleSourceCount() > 0 {
-		sourcesToCompile = modules.CompilationOrder()
-	}
-
-	// Collect compile options for all sources that need rebuilding
 	var toCompile []plan.CompileOptions
-	var preExistingObjects []string
+	var objectFiles []string
+	var cachedCount int
 	type sourceCacheInputs struct {
 		flags        []string
 		compilerPath string
@@ -136,8 +130,28 @@ func (b *Builder) buildTarget(ctx context.Context, opts Options, target config.T
 	for _, source := range targetPlan.Sources {
 		sourcePlans[source.Source] = source
 	}
-	for _, source := range sourcesToCompile {
+	compile := func(batch []plan.CompileOptions) error {
+		results, err := b.parallelCompiler.CompileParallel(ctx, batch)
+		for _, result := range results {
+			if result.Error != nil {
+				continue
+			}
+			progress.built.Add(1)
+			inputs := cacheInputs[result.Source]
+			cacheErr := b.cacheManager.StoreResult(result.Source, result.Object, result.DepFile, inputs.flags, includeInputs, inputs.compilerPath)
+			if cacheErr != nil && opts.Verbosity == VerbosityVerbose {
+				fmt.Printf("  Warning: failed to cache result: %v\n", cacheErr)
+			}
+		}
+		return err
+	}
+
+	var compileErr error
+	for _, source := range modules.CompilationOrder() {
 		sourcePlan := sourcePlans[source]
+		if sourcePlan.InOutput(target.Type) {
+			objectFiles = append(objectFiles, sourcePlan.Object)
+		}
 		objPath := sourcePlan.Object
 		compileOpts := plan.CompileOptions{
 			Source:         source,
@@ -171,7 +185,7 @@ func (b *Builder) buildTarget(ctx context.Context, opts Options, target config.T
 
 		if !needsRebuild {
 			progress.Skip(target.Name, source, reason)
-			preExistingObjects = append(preExistingObjects, objPath)
+			cachedCount++
 			continue
 		}
 
@@ -179,91 +193,21 @@ func (b *Builder) buildTarget(ctx context.Context, opts Options, target config.T
 			fmt.Printf("  Will compile: %s (reason: %s, changed: %s)\n", source, reason, changedFile)
 		}
 
-		toCompile = append(toCompile, compileOpts)
-	}
-	storeResult := func(result parallelResult) {
-		inputs := cacheInputs[result.Source]
-		err := b.cacheManager.StoreResult(result.Source, result.Object, result.DepFile, inputs.flags, includeInputs, inputs.compilerPath)
-		if err != nil && opts.Verbosity == VerbosityVerbose {
-			fmt.Printf("  Warning: failed to cache result: %v\n", err)
-		}
-	}
-
-	// Compilation - handle modules specially to ensure correct order
-	var compiledObjects []string
-	var compileErr error
-	if len(toCompile) > 0 {
-		// Check if we have modules that need sequential compilation
-		if modules.ModuleSourceCount() > 0 {
-			var moduleCompile []plan.CompileOptions
-			var otherCompile []plan.CompileOptions
-			for _, opt := range toCompile {
-				if opt.ModuleOutput != "" {
-					moduleCompile = append(moduleCompile, opt)
-				} else {
-					otherCompile = append(otherCompile, opt)
-				}
-			}
-
-			// Compile module interfaces SEQUENTIALLY in dependency order
-			// This ensures each module interface is built before files that import it
-			for _, opt := range moduleCompile {
-				results, err := b.parallelCompiler.CompileParallel(ctx, []plan.CompileOptions{opt})
-				if err != nil {
-					compileErr = errors.Join(compileErr, err)
-					if !opts.KeepGoing {
-						return &TargetResult{
-							Name: target.Name, Type: target.Type, Output: outputPath,
-							Sources: len(target.Sources), Duration: time.Since(start), Success: false,
-						}, err
-					}
-				}
-				for _, r := range results {
-					if r.Error == nil {
-						compiledObjects = append(compiledObjects, r.Object)
-						storeResult(r)
-					}
-				}
-			}
-
-			// Compile the other sources, which only import modules, in parallel
-			if len(otherCompile) > 0 {
-				results, err := b.parallelCompiler.CompileParallel(ctx, otherCompile)
-				if err != nil {
-					compileErr = errors.Join(compileErr, err)
-					if !opts.KeepGoing {
-						return &TargetResult{
-							Name: target.Name, Type: target.Type, Output: outputPath,
-							Sources: len(target.Sources), Duration: time.Since(start), Success: false,
-						}, err
-					}
-				}
-				for _, r := range results {
-					if r.Error == nil {
-						compiledObjects = append(compiledObjects, r.Object)
-						storeResult(r)
-					}
+		b.cacheManager.InvalidateObject(objPath)
+		// Build providers before hashing their module files for importers.
+		if compileOpts.ModuleOutput != "" {
+			if err := compile([]plan.CompileOptions{compileOpts}); err != nil {
+				compileErr = errors.Join(compileErr, err)
+				if !opts.KeepGoing {
+					break
 				}
 			}
 		} else {
-			// No modules - standard parallel compilation
-			results, err := b.parallelCompiler.CompileParallel(ctx, toCompile)
-			if err != nil {
-				return &TargetResult{
-					Name: target.Name, Type: target.Type, Output: outputPath,
-					Sources: len(target.Sources), Duration: time.Since(start), Success: false,
-				}, err
-			}
-
-			// Collect successful compilations and cache results
-			for _, r := range results {
-				if r.Error == nil {
-					compiledObjects = append(compiledObjects, r.Object)
-					// Store in cache
-					storeResult(r)
-				}
-			}
+			toCompile = append(toCompile, compileOpts)
 		}
+	}
+	if compileErr == nil || opts.KeepGoing {
+		compileErr = errors.Join(compileErr, compile(toCompile))
 	}
 	if compileErr != nil {
 		return &TargetResult{
@@ -272,21 +216,10 @@ func (b *Builder) buildTarget(ctx context.Context, opts Options, target config.T
 		}, compileErr
 	}
 
-	// Link the objects in source order, whichever finished compiling first,
-	// so the output and its fingerprint do not depend on scheduling.
-	built := make(map[string]bool, len(preExistingObjects)+len(compiledObjects))
-	for _, object := range append(preExistingObjects, compiledObjects...) {
-		built[object] = true
-	}
-	var objectFiles []string
-	for _, source := range sourcesToCompile {
-		if object := sourcePlans[source].Object; built[object] && sourcePlans[source].InOutput(target.Type) {
-			objectFiles = append(objectFiles, object)
-		}
-	}
-
-	// Link or archive based on target type
 	switch target.Type {
+	case "interface_library":
+		// Header units are the only outputs of an interface library.
+		outputPath = ""
 	case "executable":
 		runtimeFlags, err := plan.RuntimeLibraryFlags(outputPath, dependencyPlan.SharedLibraryPaths, b.target)
 		if err != nil {
@@ -453,12 +386,12 @@ func (b *Builder) buildTarget(ctx context.Context, opts Options, target config.T
 
 	duration := time.Since(start)
 
-	// Get cache stats from progress
 	b.modulesMu.Lock()
 	b.targetModuleOutputs[target.Name] = providedModules
 	b.modulesMu.Unlock()
-	_, cachedCount := progress.Stats()
-	progress.Complete(outputPath, len(target.Sources), cachedCount, duration)
+	if outputPath != "" {
+		progress.Complete(outputPath, len(target.Sources), cachedCount, duration)
+	}
 
 	return &TargetResult{
 		Name:     target.Name,

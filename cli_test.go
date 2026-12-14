@@ -364,3 +364,25 @@ func TestToolchainSummaryLeavesOutUnsetFields(t *testing.T) {
 		}
 	}
 }
+
+func TestCLI_PartialBuildReportsCompiledAndCachedFiles(t *testing.T) {
+	dir := t.TempDir()
+	for name, content := range map[string]string{
+		"main.c": "int main(void) { return 0; }",
+		"lib.c":  "int value(void) { return 1; }",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, stderr, code := runClue(t, dir, "build"); code != 0 {
+		t.Fatal(stderr)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "lib.c"), []byte("int value(void) { return 42; }"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, stderr, code := runClue(t, dir, "build")
+	if code != 0 || !strings.Contains(out, "Built 1 files, 1 cached") {
+		t.Fatalf("incremental build = %d\n%s%s", code, out, stderr)
+	}
+}
