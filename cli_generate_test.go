@@ -88,6 +88,12 @@ func TestGenerate_WritesIntoOutDirectory(t *testing.T) {
 	}
 }
 
+// Each reference variant starts with an empty build directory.
+const incrementalProject = `name:"demo"
+defaultVariant:"default"
+variants:{default:{},added:{},removed:{}}
+`
+
 func TestNinjaTracksSourceGlobs(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("inspects archive using ar")
@@ -115,13 +121,11 @@ func TestNinjaTracksSourceGlobs(t *testing.T) {
 			if kind == "vendored" {
 				root = "vendor/api/src"
 				lib = "deps/api/lib/libapi.a"
-				write("clue.cue", `name:"demo"
-dependencies:api:{type:"vendored",path:"vendor/api",build:{targetType:"static_library",sources:["src/*.c"]}}
+				write("clue.cue", incrementalProject+`dependencies:api:{type:"vendored",path:"vendor/api",build:{targetType:"static_library",sources:["src/*.c"]}}
 targets:app:{type:"executable",sources:["main.c"],depends:["api"]}`)
 				write("main.c", "int a(void); int main(void){return a();}")
 			} else {
-				write("clue.cue", `name:"demo"
-targets: api:{type:"static_library",sources:["src/**/*.c"]}`)
+				write("clue.cue", incrementalProject+`targets: api:{type:"static_library",sources:["src/**/*.c"]}`)
 			}
 			write(root+"/a.c", "int a(void){return 1;}")
 			if _, stderr, code := runClue(t, dir, "generate", "ninja"); code != 0 {
@@ -137,13 +141,22 @@ targets: api:{type:"static_library",sources:["src/**/*.c"]}`)
 				}
 				return string(out)
 			}
-			check := func(want bool) {
+			check := func(reference string, want bool) {
 				t.Helper()
 				run("ninja")
-				run(clueBinary, "build")
+				run(clueBinary, "--variant", "default", "build")
+				var fresh string
+				if reference != "" {
+					run(clueBinary, "--variant", reference, "build")
+					fresh = run("ar", "t", filepath.Join(".build", reference, lib))
+				}
 				for _, build := range []string{".build/ninja", ".build"} {
 					path := filepath.Join(build, "default", lib)
-					if got := run("ar", "t", path); strings.Contains(got, "b.c.o") != want {
+					got := run("ar", "t", path)
+					if reference != "" && got != fresh {
+						t.Fatalf("%s members %q, clean build %q", path, got, fresh)
+					}
+					if strings.Contains(got, "b.c.o") != want {
 						t.Fatalf("%s: want b.c.o present=%t, got %s", path, want, got)
 					}
 				}
@@ -151,7 +164,7 @@ targets: api:{type:"static_library",sources:["src/**/*.c"]}`)
 					t.Errorf("unchanged build: %s", out)
 				}
 			}
-			check(false)
+			check("", false)
 			added := root + "/b.c"
 			remove := added
 			if kind == "project" {
@@ -159,11 +172,11 @@ targets: api:{type:"static_library",sources:["src/**/*.c"]}`)
 				added = remove + "/b.c"
 			}
 			write(added, "int b(void){return 2;}")
-			check(true)
+			check("added", true)
 			if err := os.Rename(filepath.Join(dir, remove), filepath.Join(dir, "away")); err != nil {
 				t.Fatal(err)
 			}
-			check(false)
+			check("removed", false)
 		})
 	}
 }
@@ -191,8 +204,7 @@ func TestNinjaTracksHeaderShadowing(t *testing.T) {
 				}
 			}
 			for name, body := range map[string]string{
-				"clue.cue": `name:"demo"
-targets: {
+				"clue.cue": incrementalProject + `targets: {
  gen:{type:"custom", outputs:["second"], command:["mkdir","-p","second"]}
  app:{type:"executable",sources:["main.c"],includes:` + includes + `,depends:["gen"]}
 }`,
@@ -217,25 +229,47 @@ targets: {
 				}
 				return string(out)
 			}
-			ninja()
-			if _, stderr, code := runClue(t, dir, "build"); code != 0 {
-				t.Fatal(stderr)
-			}
-			if err := os.WriteFile(filepath.Join(dir, "first", "api", "value.h"), []byte("#define VALUE 0\n"), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			out := ninja()
-			if _, stderr, code := runClue(t, dir, "build"); code != 0 {
-				t.Fatal(stderr)
-			}
-			for _, root := range []string{".build/ninja", ".build"} {
-				if err := exec.CommandContext(t.Context(), filepath.Join(dir, root, "default", "bin", "app")).Run(); err != nil {
-					t.Fatalf("%s ignored new header: %v\n%s", root, err, out)
+			check := func(reference string, want int) {
+				t.Helper()
+				out := ninja()
+				// Inspect both incremental outputs before another build can repair them.
+				if _, stderr, code := runClue(t, dir, "--variant", "default", "build"); code != 0 {
+					t.Fatal(stderr)
+				}
+				run := func(path string) int {
+					t.Helper()
+					cmd := exec.CommandContext(t.Context(), filepath.Join(dir, ".build", path, "bin", "app"))
+					if err := cmd.Run(); err != nil && cmd.ProcessState == nil {
+						t.Fatal(err)
+					}
+					return cmd.ProcessState.ExitCode()
+				}
+				direct, generated := run("default"), run("ninja/default")
+				if reference != "" {
+					if _, stderr, code := runClue(t, dir, "--variant", reference, "build"); code != 0 {
+						t.Fatal(stderr)
+					}
+					if clean := run(reference); clean != want {
+						t.Fatalf("clean build returned %d, want %d", clean, want)
+					}
+				}
+				if direct != want || generated != want {
+					t.Fatalf("direct %d, Ninja %d, want %d: %s", direct, generated, want, out)
+				}
+				if out := ninja(); !strings.Contains(out, "no work to do") {
+					t.Errorf("unchanged build: %s", out)
 				}
 			}
-			if out := ninja(); !strings.Contains(out, "no work to do") {
-				t.Errorf("unchanged build: %s", out)
+			check("", 1)
+			header := filepath.Join(dir, "first", "api", "value.h")
+			if err := os.WriteFile(header, []byte("#define VALUE 0\n"), 0o644); err != nil {
+				t.Fatal(err)
 			}
+			check("added", 0)
+			if err := os.Rename(header, header+".old"); err != nil {
+				t.Fatal(err)
+			}
+			check("removed", 1)
 		})
 	}
 }
