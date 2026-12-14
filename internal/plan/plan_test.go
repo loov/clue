@@ -119,3 +119,13 @@ func TestTargetConfig_PositionIndependentExecutable(t *testing.T) {
 		}
 	}
 }
+
+func TestHostOutputUsesHostName(t *testing.T) {
+	target := config.Target{Name: "check", Type: "executable", Host: true}
+	host := target
+	host.FileName = "native-check"
+	cfg := &config.Config{Host: &config.Config{BuildDir: "out", Targets: map[string]config.Target{"check": host}}}
+	if output, ok := HostOutput(cfg, target, "debug"); !ok || output != filepath.Join("out", "debug", "bin", host.FileName) {
+		t.Fatalf("host output = %q, %t", output, ok)
+	}
+}

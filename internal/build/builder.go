@@ -173,6 +173,9 @@ func (b *Builder) Build(ctx context.Context, opts Options) (result *Result, err 
 		}
 	}
 	selected, hostTargets := selectTargets(opts.Config, opts.Targets)
+	if err := plan.CheckOutputs(opts.Config, selected, opts.BuildDir, opts.Variant, b.target); err != nil {
+		return nil, err
+	}
 	var hostResults []TargetResult
 	if len(hostTargets) > 0 {
 		hostResults, err = buildHostTargets(ctx, opts, hostTargets)

@@ -47,6 +47,9 @@ func Ninja(ctx context.Context, opts NinjaOptions) error {
 
 // generateVariantBuilds generates build statements for a single variant
 func generateVariantBuilds(ctx context.Context, file *ninja.File, opts NinjaOptions, variant string, variantConfig config.Variant, targetOrder []string, tc toolchain.Toolchain, emitSharedRules bool) ([]string, error) {
+	if err := plan.CheckOutputs(opts.Config, nil, opts.BuildDir, variant, opts.Platform); err != nil {
+		return nil, err
+	}
 	external, err := resolveExternalDependencies(ctx, opts.Config, tc, opts.BuildDir, variant, opts.Platform)
 	if err != nil {
 		return nil, err

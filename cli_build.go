@@ -69,7 +69,10 @@ func runValidate(ctx context.Context, dir, variant, target string, verbosity bui
 		return 1
 	}
 
-	_ = selectedVariant // Not used in validate
+	if err := plan.CheckOutputs(cfg, nil, cfg.BuildDir, selectedVariant, targetPlatform); err != nil {
+		printError(err)
+		return 1
+	}
 
 	// Build dependency graph
 	order, err := config.ComputeBuildOrder(cfg)

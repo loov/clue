@@ -87,3 +87,24 @@ func TestCleanDiscoveredVariant(t *testing.T) {
 		t.Fatalf("expected %s to be removed, got %v", dir, err)
 	}
 }
+
+func TestRejectDuplicateTestOutputs(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv(config.VariantEnvVar, "")
+	const project = `name:"duplicate"
+targets:{
+a:{type:"executable",fileName:"check",sources:["main.c"],test:{}}
+b:{type:"executable",fileName:"check",sources:["main.c"],test:{}}
+}`
+	if err := os.WriteFile("clue.cue", []byte(project), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("main.c", []byte("int main(void){return 0;}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, command := range []string{"validate", "test"} {
+		if runCLI(t.Context(), []string{command}, "test") == 0 {
+			t.Errorf("%s accepted duplicate outputs", command)
+		}
+	}
+}
