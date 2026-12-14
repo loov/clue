@@ -36,7 +36,7 @@ type Config struct {
 // Watcher monitors source directories for file changes and triggers
 // rebuilds with debouncing to batch rapid consecutive changes.
 type Watcher struct {
-	watcher        *fsnotify.Watcher
+	watcher        *eventSource
 	config         Config
 	debounceTimer  *time.Timer
 	mu             sync.Mutex // protects timer and pending state
@@ -56,14 +56,13 @@ func NewWatcher(cfg Config) (*Watcher, error) {
 		cfg.DebounceDur = DefaultDebounceDuration
 	}
 
-	// Create fsnotify watcher
-	fsWatcher, err := fsnotify.NewWatcher()
+	source, err := newEventSource()
 	if err != nil {
 		return nil, err
 	}
 
 	w := &Watcher{
-		watcher: fsWatcher,
+		watcher: source,
 		config:  cfg,
 		done:    make(chan struct{}),
 		watched: make(map[string]struct{}),
@@ -72,7 +71,7 @@ func NewWatcher(cfg Config) (*Watcher, error) {
 	// Add source directories to watch
 	for _, dir := range cfg.SourceDirs {
 		if _, err := w.addTree(dir); err != nil {
-			return nil, errors.Join(err, fsWatcher.Close())
+			return nil, errors.Join(err, source.Close())
 		}
 	}
 
@@ -80,7 +79,7 @@ func NewWatcher(cfg Config) (*Watcher, error) {
 	if cfg.BuildCuePath != "" {
 		parentDir := filepath.Dir(cfg.BuildCuePath)
 		if err := w.addWatch(parentDir); err != nil {
-			return nil, errors.Join(err, fsWatcher.Close())
+			return nil, errors.Join(err, source.Close())
 		}
 	}
 
