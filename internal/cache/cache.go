@@ -15,7 +15,7 @@ type CacheKey struct {
 	Headers             []string                   `json:"-"`                         // headers the source included, in order
 	HeaderIDs           []int                      `json:"headers"`                   // Headers as indexes into the manifest's file table
 	HeadersDigest       string                     `json:"headers_digest"`            // hash over every header's path and content hash
-	ConditionalIncludes map[string]bool            `json:"-"`                         // __has_include candidates and whether they existed
+	ConditionalIncludes map[string]bool            `json:"-"`                         // include search candidates and whether they existed
 	PresentIncludes     []int                      `json:"present_includes,omitzero"` // existing candidates, as file table indexes
 	AbsentIncludes      []int                      `json:"absent_includes,omitzero"`  // missing candidates, as file table indexes
 	CompilerID          toolchain.CompilerIdentity `json:"compiler_id"`               // Compiler identity (path + mtime + size)

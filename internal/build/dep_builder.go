@@ -143,6 +143,7 @@ func (db *depBuilder) BuildDep(ctx context.Context, dep deps.Dependency, sourceP
 
 	// Determine include path for compilation
 	compilationIncludes := append(cfg.Includes, deps.IncludePath(dep, sourcePath))
+	includeInputs := slices.Concat(compilationIncludes, cfg.SystemIncludes)
 	buildFlags := cfg.BuildFlags(opts.Optimization)
 
 	// Compile each source file to object file.
@@ -180,7 +181,7 @@ func (db *depBuilder) BuildDep(ctx context.Context, dep deps.Dependency, sourceP
 		cacheInputs := db.compiler.cacheInputs(compileOpts)
 		if db.cache != nil {
 			needsRebuild, _, _ := db.cache.NeedsRebuild(
-				absPath, objPath, cacheInputs, compilationIncludes, compilerPath, opts.ForceRebuild,
+				absPath, objPath, cacheInputs, includeInputs, compilerPath, opts.ForceRebuild,
 			)
 			if !needsRebuild {
 				continue
@@ -193,7 +194,7 @@ func (db *depBuilder) BuildDep(ctx context.Context, dep deps.Dependency, sourceP
 		if db.cache == nil {
 			return
 		}
-		if err := db.cache.StoreResult(p.opts.Source, p.opts.Output, depFile, p.inputs, compilationIncludes, p.tool); err != nil && opts.Verbosity == VerbosityVerbose {
+		if err := db.cache.StoreResult(p.opts.Source, p.opts.Output, depFile, p.inputs, includeInputs, p.tool); err != nil && opts.Verbosity == VerbosityVerbose {
 			fmt.Printf("    Warning: failed to cache %s: %v\n", p.opts.Source, err)
 		}
 	}

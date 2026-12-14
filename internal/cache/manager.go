@@ -52,9 +52,9 @@ type Manager struct {
 	dirty        bool             // manifest has entries not yet written by Flush
 
 	hashMu   sync.Mutex
-	hashes   map[string]fileHash     // content hashes, loaded and computed during this run
-	recorded map[string]string       // hashes as entries last recorded them; names changed headers
-	includes map[string][]hasInclude // __has_include uses per file, parsed once per run
+	hashes   map[string]fileHash           // content hashes, loaded and computed during this run
+	recorded map[string]string             // hashes as entries last recorded them; names changed headers
+	includes map[string][]includeDirective // literal include directives and probes, parsed once per file
 
 	// dir is the working directory, looked up once: filepath.Abs looks it up
 	// for every path, and on macOS that dominated no-op builds.
@@ -101,7 +101,7 @@ func NewManager(buildDir string) (*Manager, error) {
 		manifest:     make(map[string]Entry),
 		hashes:       make(map[string]fileHash),
 		recorded:     make(map[string]string),
-		includes:     make(map[string][]hasInclude),
+		includes:     make(map[string][]includeDirective),
 	}
 
 	// Load existing manifest if present
@@ -253,7 +253,7 @@ func (cm *Manager) Hash(path string) (string, error) {
 }
 
 // manifestVersion identifies the manifest layout; other versions are ignored.
-const manifestVersion = 3
+const manifestVersion = 4
 
 // manifestFile is the manifest on disk. Every file path appears once, in
 // Files, with the content hash last computed for it and the size and
@@ -554,16 +554,15 @@ func (cm *Manager) StoreResult(
 	return nil
 }
 
-var conditionalIncludePattern = regexp.MustCompile(`__has_include\s*\(\s*([<"])([^>"]+)[>"]\s*\)`)
+var includePattern = regexp.MustCompile(`(?m)(^[ \t]*#[ \t]*include|__has_include\s*\()\s*([<"])([^>"\r\n]+)[>"]`)
 
-// hasInclude is one __has_include in a file: whether it is quoted, and its argument.
-type hasInclude struct {
+type includeDirective struct {
+	probe  bool
 	quoted bool
 	name   string
 }
 
-// hasIncludes returns the __has_include uses of a file, reading it once per run.
-func (cm *Manager) hasIncludes(file string) []hasInclude {
+func (cm *Manager) literalIncludes(file string) []includeDirective {
 	cm.hashMu.Lock()
 	found, ok := cm.includes[file]
 	cm.hashMu.Unlock()
@@ -572,8 +571,12 @@ func (cm *Manager) hasIncludes(file string) []hasInclude {
 	}
 	content, err := os.ReadFile(file)
 	if err == nil {
-		for _, match := range conditionalIncludePattern.FindAllStringSubmatch(string(content), -1) {
-			found = append(found, hasInclude{quoted: match[1] == `"`, name: match[2]})
+		for _, match := range includePattern.FindAllStringSubmatch(string(content), -1) {
+			found = append(found, includeDirective{
+				probe:  strings.HasPrefix(match[1], "__has_include"),
+				quoted: match[2] == `"`,
+				name:   match[3],
+			})
 		}
 	}
 	cm.hashMu.Lock()
@@ -583,7 +586,8 @@ func (cm *Manager) hasIncludes(file string) []hasInclude {
 }
 
 func (cm *Manager) conditionalIncludeStates(files, includePaths []string) map[string]bool {
-	searchDirs := cm.normalizeIncludePaths(includePaths)
+	roots := cm.normalizeIncludePaths(includePaths)
+	searchDirs := roots
 	for _, file := range files {
 		searchDirs = append(searchDirs, filepath.Dir(file))
 	}
@@ -591,22 +595,27 @@ func (cm *Manager) conditionalIncludeStates(files, includePaths []string) map[st
 
 	states := make(map[string]bool)
 	for _, file := range files {
-		for _, use := range cm.hasIncludes(file) {
-			dirs := searchDirs
+		for _, use := range cm.literalIncludes(file) {
+			dirs := roots
+			if use.probe {
+				dirs = searchDirs
+			}
 			if use.quoted {
 				dirs = append([]string{filepath.Dir(file)}, dirs...)
 			}
 			for _, dir := range dirs {
 				candidate := filepath.Clean(filepath.Join(dir, use.name))
-				// Checked afresh: a custom target may have created it since
-				// NeedsRebuild looked.
-				_, err := os.Stat(candidate)
+				_, err := cm.stat(candidate)
+				// For #include the depfile already tracks the chosen header.
+				// A new file earlier in the search can shadow it.
+				if !use.probe && err == nil {
+					break
+				}
 				states[candidate] = err == nil
 			}
 		}
 	}
-	// Macro-expanded __has_include arguments are not resolved here; that
-	// would need compiler-produced negative dependencies.
+	// shortcut: macro-expanded names need compiler-provided search dependencies.
 	return states
 }
 

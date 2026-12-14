@@ -840,3 +840,50 @@ func TestObjectHasOneCurrentSource(t *testing.T) {
 		t.Fatal("reused invalidated object")
 	}
 }
+
+func TestNewHeaderShadowsCachedInclude(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for _, dir := range []string{"src", "first", "second"} {
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for path, content := range map[string]string{
+		"src/main.c":     "#include <api.h>\n",
+		"second/api.h":   "#include \"detail.h\"\n",
+		"first/detail.h": "int value;",
+		"main.o":         "object",
+		"main.d":         "main.o: src/main.c second/api.h first/detail.h\n",
+	} {
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dirs := []string{"first", "second"}
+	manager, err := NewManager("build")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.StoreResult("src/main.c", "main.o", "main.d", nil, dirs, os.Args[0]); err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"first/api.h", "second/detail.h"} {
+		if err := os.WriteFile(path, []byte("int other;"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		restarted, err := NewManager("build")
+		if err != nil {
+			t.Fatal(err)
+		}
+		rebuild, _, changed := restarted.NeedsRebuild("src/main.c", "main.o", nil, dirs, os.Args[0], false)
+		if !rebuild || restarted.abs(changed) != restarted.abs(path) {
+			t.Fatalf("new %s: rebuild=%v, changed=%q", path, rebuild, changed)
+		}
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
