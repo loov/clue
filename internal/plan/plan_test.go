@@ -176,3 +176,13 @@ func TestCheckOutputsOwnsBundleTree(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckOutputsOwnsObjects(t *testing.T) {
+	cfg := &config.Config{Targets: map[string]config.Target{
+		"app":     {Name: "app", Type: "executable", Sources: []string{"main.c"}},
+		"replace": {Name: "replace", Type: "custom", Outputs: []string{"{buildDir}/app/obj/main.c.o"}},
+	}}
+	if err := CheckOutputs(cfg, nil, "out", "debug", toolchain.Platform{OS: "linux"}); err == nil {
+		t.Fatal("accepted a custom output overwriting an object")
+	}
+}

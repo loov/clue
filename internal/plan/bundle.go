@@ -39,7 +39,7 @@ func BundleLayout(target config.Target, buildDir, variant string, platform toolc
 	dir = expandVariantPaths([]string{dir}, buildDir, variant)[0]
 	bundle := Bundle{
 		Dir:   filepath.Join(dir, name+"."+settings.Extension),
-		Stamp: filepath.Join(buildDir, variant, target.Name, "bundle.clue-link"),
+		Stamp: filepath.Join(buildDir, variant, WorkName(target.Name), "bundle.clue-link"),
 	}
 	if platform.OS != "darwin" {
 		bundle.Module, bundle.Binary = bundle.Dir, bundle.Dir
@@ -52,7 +52,7 @@ func BundleLayout(target config.Target, buildDir, variant string, platform toolc
 	}
 	// Signing changes the file, so the bundle gets a copy of the linked module:
 	// the link output stays as the linker wrote it.
-	bundle.Module = filepath.Join(buildDir, variant, target.Name, name)
+	bundle.Module = filepath.Join(buildDir, variant, WorkName(target.Name), name)
 	contents := filepath.Join(bundle.Dir, "Contents")
 	bundle.Binary = filepath.Join(contents, "MacOS", name)
 	bundle.InfoPlist = filepath.Join(contents, "Info.plist")

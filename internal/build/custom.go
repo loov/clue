@@ -30,7 +30,7 @@ func (b *Builder) buildCustomTarget(ctx context.Context, opts Options, target co
 	}
 	// The fingerprint lives in the build directory, not beside the outputs,
 	// which may be inside a bundle or another directory the command owns.
-	stamp := outputStamp{b.cacheManager, filepath.Join(opts.BuildDir, opts.Variant, "custom", target.Name+".clue-link"), fingerprint, target.Outputs}
+	stamp := outputStamp{b.cacheManager, filepath.Join(opts.BuildDir, opts.Variant, "custom", plan.WorkName(target.Name)+".clue-link"), fingerprint, target.Outputs}
 	if !opts.ForceRebuild && stamp.current() {
 		return customTargetResult(target, start), nil
 	}

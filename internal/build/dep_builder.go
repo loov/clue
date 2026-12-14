@@ -131,8 +131,8 @@ func (db *depBuilder) BuildDep(ctx context.Context, dep deps.Dependency, sourceP
 
 	// Create output directories
 	artifactName := deps.ArtifactName(dep.Name())
-	objDir := filepath.Join(opts.BuildDir, opts.Variant, "deps", artifactName, "obj")
-	libDir := filepath.Join(opts.BuildDir, opts.Variant, "deps", artifactName, "lib")
+	objDir := filepath.Join(opts.BuildDir, opts.Variant, "deps", plan.WorkName(artifactName), "obj")
+	libDir := filepath.Join(opts.BuildDir, opts.Variant, "deps", plan.WorkName(artifactName), "lib")
 
 	if err := os.MkdirAll(objDir, 0o755); err != nil {
 		return nil, fmt.Errorf("failed to create object directory: %w", err)

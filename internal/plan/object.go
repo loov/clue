@@ -7,6 +7,16 @@ import (
 	"strings"
 )
 
+// WorkName keeps intermediates distinct on case-insensitive filesystems.
+// Public artifact names and lowercase work directories stay unchanged.
+func WorkName(name string) string {
+	if name == strings.ToLower(name) {
+		return name
+	}
+	sum := sha256.Sum256([]byte(name))
+	return fmt.Sprintf("%s~%x", name, sum[:6])
+}
+
 // ObjectNames keeps the short name for unique lowercase basenames. Hash
 // mixed-case names even when used alone: a later build may use main.c
 // instead of Main.c on a case-insensitive filesystem.

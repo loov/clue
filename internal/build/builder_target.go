@@ -66,7 +66,7 @@ func (b *Builder) buildTarget(ctx context.Context, opts Options, target config.T
 	if err != nil {
 		return nil, err
 	}
-	bmiDir := filepath.Join(opts.BuildDir, opts.Variant, target.Name, "modules")
+	bmiDir := filepath.Join(opts.BuildDir, opts.Variant, plan.WorkName(target.Name), "modules")
 	headerOutputs := plan.HeaderUnitOutputs(b.toolchain, target.HeaderUnits, bmiDir)
 	availableModules := make(map[string]string, len(dependencyModules)+len(headerOutputs))
 	maps.Copy(availableModules, dependencyModules)

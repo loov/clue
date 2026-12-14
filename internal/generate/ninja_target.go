@@ -61,7 +61,7 @@ func generateTargetBuilds(file *ninja.File, opts NinjaOptions, variant string, v
 			return nil, fmt.Errorf("custom target %q uses variant placeholders, so each variant needs its own outputs: add {variant} or {buildDir} to its outputs", target.Name)
 		}
 		if emitSharedRules || perVariant {
-			command, commandFiles, err := ninjaArgvCommand(expanded.Command, filepath.Join(opts.BuildDir, variant, target.Name, "command.json"), hostWindows)
+			command, commandFiles, err := ninjaArgvCommand(expanded.Command, filepath.Join(opts.BuildDir, variant, plan.WorkName(target.Name), "command.json"), hostWindows)
 			if err != nil {
 				return nil, err
 			}
@@ -106,7 +106,7 @@ func generateTargetBuilds(file *ninja.File, opts NinjaOptions, variant string, v
 	var objects []string
 	externalDependencies := externalDependencyOutputs(opts.Config, target.Depends, opts.BuildDir, variant, opts.Platform)
 	buildDependencies := ninjaPaths(targetCustomOutputs(opts.Config, target, opts.BuildDir, variant, opts.Platform))
-	bmiDir := filepath.Join(opts.BuildDir, variant, target.Name, "modules")
+	bmiDir := filepath.Join(opts.BuildDir, variant, plan.WorkName(target.Name), "modules")
 	availableModules, err := plan.DependencyModuleOutputs(opts.Config, target, targetModuleOutputs)
 	if err != nil {
 		return nil, err
@@ -357,7 +357,7 @@ func addBundleFinish(file *ninja.File, opts NinjaOptions, variant string, target
 		if err != nil {
 			return "", err
 		}
-		source = filepath.Join(opts.BuildDir, variant, target.Name, "Info.plist")
+		source = filepath.Join(opts.BuildDir, variant, plan.WorkName(target.Name), "Info.plist")
 		if err := os.MkdirAll(filepath.Dir(source), 0o755); err != nil {
 			return "", err
 		}
@@ -365,7 +365,7 @@ func addBundleFinish(file *ninja.File, opts NinjaOptions, variant string, target
 			return "", err
 		}
 	}
-	stamp := ninjaPathLocal(filepath.Join(opts.BuildDir, variant, target.Name, "bundle.stamp"))
+	stamp := ninjaPathLocal(filepath.Join(opts.BuildDir, variant, plan.WorkName(target.Name), "bundle.stamp"))
 	script := `set -e
 rm -rf "$4" && mkdir -p "$(dirname "$7")"
 cp "$1" "$2"
@@ -378,7 +378,7 @@ touch "$6"`
 	command, commandFiles, err := ninjaArgvCommand([]string{
 		"sh", "-c", script, "bundle", NinjaPath(source), NinjaPath(bundle.InfoPlist), NinjaPath(bundle.PkgInfo),
 		NinjaPath(bundle.Dir), bundle.Sign, NinjaPath(stamp), NinjaPath(bundle.Binary), NinjaPath(bundle.Module),
-	}, filepath.Join(opts.BuildDir, variant, target.Name, "bundle.json"), hostWindows)
+	}, filepath.Join(opts.BuildDir, variant, plan.WorkName(target.Name), "bundle.json"), hostWindows)
 	if err != nil {
 		return "", err
 	}
@@ -598,7 +598,7 @@ func ninjaCompileOptions(opts plan.CompileOptions) plan.CompileOptions {
 func bundleOutputs(target config.Target, buildDir, variant string, platform toolchain.Platform) []string {
 	outputs := []string{plan.TargetOutput(target, buildDir, variant, platform)}
 	if plan.BundleLayout(target, buildDir, variant, platform).InfoPlist != "" {
-		outputs = append(outputs, filepath.Join(buildDir, variant, target.Name, "bundle.stamp"))
+		outputs = append(outputs, filepath.Join(buildDir, variant, plan.WorkName(target.Name), "bundle.stamp"))
 	}
 	return outputs
 }

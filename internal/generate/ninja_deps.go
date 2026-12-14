@@ -209,7 +209,7 @@ func dependencyOutputPath(buildDir, variant string, dep deps.Dependency, platfor
 		return ""
 	}
 	name := deps.ArtifactName(dep.Name())
-	return filepath.Join(buildDir, variant, "deps", name, "lib",
+	return filepath.Join(buildDir, variant, "deps", plan.WorkName(name), "lib",
 		outputNameForTarget(name, dependencyTargetType(dep), platform))
 }
 

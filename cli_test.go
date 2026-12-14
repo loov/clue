@@ -381,3 +381,35 @@ targets:app:{type:"executable",sources:["main.c"],depends:["foo"]}`,
 		t.Fatalf("dependency rebuild = %d\n%s%s", code, out, stderr)
 	}
 }
+
+func TestCLI_CaseDistinctTargets(t *testing.T) {
+	if _, err := exec.LookPath("clang"); err != nil {
+		t.Skip(err)
+	}
+	dir := t.TempDir()
+	t.Setenv(config.VariantEnvVar, "")
+	for path, content := range map[string]string{
+		"clue.cue": `name: "case"
+toolchain: compiler: "clang"
+targets: {
+	app: {type:"executable", fileName:"first", sources:["a/main.c"]}
+	App: {type:"executable", fileName:"second", sources:["b/main.c"]}
+}`,
+		"a/main.c": "int main(void) { return 11; }\n",
+		"b/main.c": "int main(void) { return 22; }\n",
+	} {
+		full := filepath.Join(dir, path)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, target := range []string{"app", "App", "app"} {
+		_, stderr, code := runClue(t, dir, "--quiet", "run", target)
+		if want := []int{11, 22, 11}[i]; code != want {
+			t.Fatalf("run %s returned %d, want %d: %s", target, code, want, stderr)
+		}
+	}
+}

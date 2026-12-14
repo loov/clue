@@ -152,7 +152,7 @@ func buildTargetCommands(workDir string, opts CompDBOptions, target config.Targe
 	target.Defines = append(target.Defines, dependencyPlan.Usage.Defines...)
 	target.SystemIncludes = append(slices.Clone(target.SystemIncludes), dependencyPlan.Usage.SystemIncludes...)
 	buildCfg.RawCompiler = append(buildCfg.RawCompiler, dependencyPlan.Usage.CompilerFlags...)
-	bmiDir := filepath.Join(opts.BuildDir, opts.Variant, target.Name, "modules")
+	bmiDir := filepath.Join(opts.BuildDir, opts.Variant, plan.WorkName(target.Name), "modules")
 	availableModules, err := plan.DependencyModuleOutputs(opts.Config, target, targetModuleOutputs)
 	if err != nil {
 		return nil, err
@@ -317,5 +317,5 @@ func absoluteCompileOptions(opts plan.CompileOptions) plan.CompileOptions {
 
 // depObjectPath returns the object file path for a dependency source
 func depObjectPath(buildDir, variant, depName, objectName string) string {
-	return filepath.Join(buildDir, variant, "deps", deps.ArtifactName(depName), "obj", objectName)
+	return filepath.Join(buildDir, variant, "deps", plan.WorkName(deps.ArtifactName(depName)), "obj", objectName)
 }

@@ -64,7 +64,7 @@ func PrepareUnityTarget(target config.Target, buildDir, variant string) (config.
 		groups[len(groups)-1].sources = append(groups[len(groups)-1].sources, source)
 	}
 
-	unityDir := filepath.Join(buildDir, variant, target.Name, "unity")
+	unityDir := filepath.Join(buildDir, variant, WorkName(target.Name), "unity")
 	generated := make(map[string]bool)
 	counts := make(map[string]int)
 	target.Sources = make([]string, 0, len(target.Sources))

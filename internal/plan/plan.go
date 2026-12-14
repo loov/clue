@@ -94,7 +94,7 @@ func (source Source) InOutput(targetType string) bool {
 }
 
 func objectDir(buildDir, variant, target string) string {
-	return filepath.Join(buildDir, variant, target, "obj")
+	return filepath.Join(buildDir, variant, WorkName(target), "obj")
 }
 
 // ArtifactPath returns the platform-specific final target path.
@@ -206,6 +206,14 @@ func CheckOutputs(cfg *config.Config, selected map[string]bool, buildDir, varian
 			output, host := HostOutput(cfg, target, variant)
 			if !host {
 				output = TargetOutput(target, buildDir, variant, platform)
+				for _, dir := range []string{"obj", "modules", "unity"} {
+					path := filepath.Join(buildDir, variant, WorkName(name), dir)
+					if prior, err := owners.claimTree(path, name); err != nil {
+						return err
+					} else if prior != "" && prior != name {
+						return fmt.Errorf("target %q needs %q containing output of %q", name, path, prior)
+					}
+				}
 			}
 			paths = []string{output}
 			switch target.Type {
