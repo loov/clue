@@ -360,6 +360,7 @@ func expandTargetGlobs(config *Config, root string, deferMissingDependencies boo
 func (cfg *Config) expandFileGlobs(root string, entries []string, deferred func(string) bool) ([]string, error) {
 	expanded, err := pathglob.Expand(root, entries, deferred, false)
 	cfg.GlobDirs = append(cfg.GlobDirs, expanded.Dirs...)
+	cfg.GlobPatterns = append(cfg.GlobPatterns, expanded.Patterns...)
 	return expanded.Files, err
 }
 

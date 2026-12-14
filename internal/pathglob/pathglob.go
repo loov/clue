@@ -47,7 +47,7 @@ func matchSegments(pattern, name []string) bool {
 
 // Expansion keeps a file list together with the directories that determined it.
 type Expansion struct {
-	Files, Dirs []string
+	Files, Dirs, Patterns []string
 }
 
 // Expand retains literal and deferred entries, removing duplicates in input order.
@@ -58,7 +58,15 @@ func Expand(root string, entries []string, deferred func(string) bool, allowEmpt
 	for _, entry := range entries {
 		files := []string{entry}
 		if HasMeta(entry) && (deferred == nil || !deferred(entry)) {
-			var err error
+			pattern := entry
+			if !filepath.IsAbs(pattern) {
+				pattern = filepath.Join(root, entry)
+			}
+			absolute, err := filepath.Abs(pattern)
+			if err != nil {
+				return Expansion{}, err
+			}
+			result.Patterns = append(result.Patterns, absolute)
 			files, err = GlobWithDirs(root, entry, func(dir string) { result.Dirs = append(result.Dirs, dir) })
 			if err != nil {
 				return Expansion{}, fmt.Errorf("invalid pattern %q: %w", entry, err)

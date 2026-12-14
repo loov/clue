@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/fsnotify/fsnotify"
+	"github.com/loov/clue/internal/pathglob"
 )
 
 // DefaultDebounceDuration is the default debounce window for file changes.
@@ -41,6 +42,7 @@ type Watcher struct {
 	mu             sync.Mutex // protects timer and pending state
 	loop           sync.WaitGroup
 	done           chan struct{}
+	patterns       []string
 	pendingTrigger string // first file that triggered current debounce window
 	watched        map[string]struct{}
 }
@@ -83,6 +85,48 @@ func NewWatcher(cfg Config) (*Watcher, error) {
 	}
 
 	return w, nil
+}
+
+// SetGlobs refreshes the patterns after a reload and watches searched
+// directories outside the project tree too.
+func (w *Watcher) SetGlobs(dirs, patterns []string) error {
+	w.mu.Lock()
+	w.patterns = patterns
+	w.mu.Unlock()
+	root, err := filepath.Abs(".")
+	if err != nil {
+		return err
+	}
+	for _, dir := range dirs {
+		if rel, err := filepath.Rel(root, dir); err == nil && filepath.IsLocal(rel) {
+			dir = rel
+		}
+		if err := w.addWatch(dir); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	return nil
+}
+
+func (w *Watcher) relevant(path string) bool {
+	if IsRelevantFile(path) {
+		return true
+	}
+	if path == "" {
+		return false
+	}
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return false
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, pattern := range w.patterns {
+		if pathglob.Match(pattern, absolute) {
+			return true
+		}
+	}
+	return false
 }
 
 // Start begins the file watching event loop in a goroutine.
@@ -166,7 +210,7 @@ func (w *Watcher) handleEvent(event fsnotify.Event) {
 	}
 
 	// Only process relevant file types
-	if !removedDir && !IsRelevantFile(event.Name) {
+	if !removedDir && !w.relevant(event.Name) {
 		return
 	}
 
@@ -219,7 +263,7 @@ func (w *Watcher) addTree(root string) (string, error) {
 			return err
 		}
 		if !entry.IsDir() {
-			if first == "" && IsRelevantFile(path) {
+			if first == "" && w.relevant(path) {
 				first = path
 			}
 			return nil

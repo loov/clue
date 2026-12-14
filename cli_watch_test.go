@@ -23,9 +23,10 @@ func TestWatchReloadsGlobsAndRecoversFromInvalidConfig(t *testing.T) {
 		}
 	}
 	const project = `name: "watch"
-targets: api: {type: "static_library", sources: ["*.c"]}`
+targets: api: {type: "static_library", sources: ["*.c"], headers:["*.def"]}`
 	write("clue.cue", project)
 	write("a.c", "int a;")
+	write("a.def", "")
 
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
@@ -55,6 +56,9 @@ targets: api: {type: "static_library", sources: ["*.c"]}`
 		t.Fatalf("watch stopped before %q", want)
 	}
 	wait("directories for changes")
+	write("b.def", "")
+	wait("b.def")
+	wait("Total build time")
 	write("b.c", "int b;")
 	wait("Compiling: b.c")
 	wait("Total build time")

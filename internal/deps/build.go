@@ -14,6 +14,7 @@ import (
 
 // BuildConfig is the source-level build configuration for a dependency.
 type BuildConfig struct {
+	GlobPatterns   []string
 	GlobDirs       []string
 	Sources        []string
 	Includes       []string
@@ -82,7 +83,7 @@ func ResolveBuildConfig(dep Dependency, sourcePath string) (BuildConfig, error) 
 			includes = append(includes, filepath.Join(sourcePath, include))
 		}
 		config := BuildConfig{
-			Sources: pathglob.Exclude(expanded.Files, inline.Exclude), GlobDirs: expanded.Dirs, Includes: includes, Defines: slices.Clone(inline.Defines),
+			Sources: pathglob.Exclude(expanded.Files, inline.Exclude), GlobDirs: expanded.Dirs, GlobPatterns: expanded.Patterns, Includes: includes, Defines: slices.Clone(inline.Defines),
 			Depends: slices.Clone(inline.Depends), Libraries: slices.Clone(inline.Libraries),
 			Commands: inline.Commands, Type: targetType,
 			Flags: toolchain.Flags{RawCompiler: slices.Clone(inline.CompilerFlags), RawLinker: slices.Clone(inline.LinkerFlags), Warnings: inline.Warnings},
@@ -282,6 +283,7 @@ func buildConfigFromValue(value cue.Value, sourcePath, dependencyName, configure
 	expanded, err := pathglob.Expand(sourcePath, sources, nil, true)
 	config.Sources = pathglob.Exclude(expanded.Files, excludes)
 	config.GlobDirs = expanded.Dirs
+	config.GlobPatterns = expanded.Patterns
 	if err != nil {
 		return BuildConfig{}, fmt.Errorf("failed to expand source globs: %w", err)
 	}

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/loov/clue/internal/build"
+	"github.com/loov/clue/internal/deps"
 	"github.com/loov/clue/internal/watch"
 	"github.com/zeebo/clingy"
 )
@@ -25,6 +26,8 @@ func (c *watchCommand) Execute(ctx context.Context) error {
 func runWatch(ctx context.Context, dir, variant, target string, verbosity build.Verbosity, jobs int, keepGoing bool) int {
 	actualJobs := resolvedJobs(jobs)
 	var currentCancel context.CancelFunc
+	var watcher *watch.Watcher
+	var dirs, patterns []string
 	var cancelMu, buildMu sync.Mutex
 
 	doBuild := func(trigger string) error {
@@ -48,6 +51,24 @@ func runWatch(ctx context.Context, dir, variant, target string, verbosity build.
 		cfg, selectedVariant, targetPlatform, err := loadConfig(dir, variant, target, verbosity)
 		if err != nil {
 			return err
+		}
+
+		dirs, patterns = cfg.GlobDirs, cfg.GlobPatterns
+		for _, dep := range cfg.Dependencies {
+			if _, ok := dep.(*deps.VendoredDependency); !ok {
+				continue
+			}
+			resolved, err := deps.ResolveBuildConfig(dep, dep.CachePath("."))
+			if err != nil {
+				return err
+			}
+			dirs = append(dirs, resolved.GlobDirs...)
+			patterns = append(patterns, resolved.GlobPatterns...)
+		}
+		if watcher != nil {
+			if err := watcher.SetGlobs(dirs, patterns); err != nil {
+				return err
+			}
 		}
 
 		// Build options
@@ -101,6 +122,10 @@ func runWatch(ctx context.Context, dir, variant, target string, verbosity build.
 		return 1
 	}
 	defer watcher.Stop()
+	if err := watcher.SetGlobs(dirs, patterns); err != nil {
+		printError(err)
+		return 1
+	}
 
 	// Start watching
 	if err := watcher.Start(); err != nil {

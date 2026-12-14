@@ -59,7 +59,8 @@ type Config struct {
 	Files []string
 
 	// GlobDirs are directories searched while expanding target file lists.
-	GlobDirs []string
+	GlobDirs     []string
+	GlobPatterns []string // absolute patterns for watch mode
 
 	// Overrides replace source fields of dependencies wherever declared
 	Overrides map[string]Override
