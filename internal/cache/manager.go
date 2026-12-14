@@ -574,12 +574,16 @@ func (cm *Manager) StoreResult(
 	cm.hashMu.Unlock()
 
 	includes = cm.normalizeIncludePaths(includes)
+	states, err := cm.conditionalIncludeStates(depInfo.Sources, includes, before.started)
+	if err != nil {
+		return err
+	}
 	// Build cache key
 	key := CacheKey{
 		SourceHash:          sourceHash,
 		Headers:             headers,
 		HeadersDigest:       digest,
-		ConditionalIncludes: cm.conditionalIncludeStates(depInfo.Sources, includes),
+		ConditionalIncludes: states,
 		CompilerID:          compilerID,
 		Flags:               append([]string(nil), compilerFlags...),
 		IncludePaths:        includes,
@@ -638,7 +642,7 @@ func (cm *Manager) literalIncludes(file string) []includeDirective {
 	return found
 }
 
-func (cm *Manager) conditionalIncludeStates(files []string, paths IncludePaths) map[string]bool {
+func (cm *Manager) conditionalIncludeStates(files []string, paths IncludePaths, started time.Time) (map[string]bool, error) {
 	roots := paths.Common
 	searchDirs := roots
 	included := make(map[string]bool, len(files))
@@ -665,13 +669,28 @@ func (cm *Manager) conditionalIncludeStates(files []string, paths IncludePaths) 
 				if !use.probe && included[candidate] {
 					break
 				}
-				info, err := cm.stat(candidate)
+				if _, known := states[candidate]; known {
+					continue
+				}
+				// A launcher may have installed or removed an earlier header
+				// since the compiler chose the one listed in the depfile.
+				info, err := os.Stat(candidate)
+				if err != nil && !os.IsNotExist(err) {
+					return nil, err
+				}
 				states[candidate] = err == nil && !info.IsDir()
+				_, parent, err := IncludeDirectory(filepath.Dir(candidate))
+				if err != nil {
+					return nil, err
+				}
+				if parent.ModTime().After(started) || (info != nil && changeTime(info) > started.UnixNano()) {
+					return nil, fmt.Errorf("include candidate %q changed during compilation", candidate)
+				}
 			}
 		}
 	}
 	// shortcut: macro-expanded names need compiler-provided search dependencies.
-	return states
+	return states, nil
 }
 
 func uniqueStrings(values []string) []string {

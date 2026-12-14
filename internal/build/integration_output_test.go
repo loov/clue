@@ -439,11 +439,14 @@ func TestEditDuringColdCompilation(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses a shell launcher")
 	}
-	for _, name := range []string{"main.c", "value.h"} {
+	for _, name := range []string{"main.c", "value.h", "first/value.h"} {
 		t.Run(name, func(t *testing.T) {
 			t.Chdir(t.TempDir())
+			if err := os.Mkdir("first", 0o755); err != nil {
+				t.Fatal(err)
+			}
 			for path, content := range map[string]string{
-				"main.c":  "#include \"value.h\"\nint main(void){return VALUE;}",
+				"main.c":  "#include <value.h>\nint main(void){return VALUE;}",
 				"value.h": "#define VALUE 1",
 				"launch.sh": `"$@" || exit 1
 if [ -f edit ]; then
@@ -468,7 +471,7 @@ fi`,
 				t.Fatal(err)
 			}
 			cfg := &config.Config{Toolchain: config.Toolchain{Compiler: "clang", Launcher: []string{"sh", "launch.sh"}}, Targets: map[string]config.Target{
-				"app": {Name: "app", Type: "executable", Sources: []string{"main.c"}},
+				"app": {Name: "app", Type: "executable", Sources: []string{"main.c"}, Includes: []string{"first", "."}},
 			}}
 			opts := Options{Config: cfg, Variant: "debug", BuildDir: ".build", Jobs: 1}
 			if _, err := Build(t.Context(), opts, toolchain.HostPlatform()); err != nil {
