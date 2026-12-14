@@ -47,6 +47,11 @@ func matchSegments(pattern, name []string) bool {
 // Glob returns the regular files matching pattern, sorted. A relative
 // pattern is resolved against root and its matches are relative to root.
 func Glob(root, pattern string) ([]string, error) {
+	return GlobWithDirs(root, pattern, nil)
+}
+
+// GlobWithDirs also reports the directories whose entries affect the matches.
+func GlobWithDirs(root, pattern string, visit func(string)) ([]string, error) {
 	full := pattern
 	if !filepath.IsAbs(pattern) {
 		full = filepath.Join(root, pattern)
@@ -58,6 +63,24 @@ func Glob(root, pattern string) ([]string, error) {
 			return nil, err
 		}
 		matches = found
+		if visit != nil {
+			// A wildcard in a parent segment can match a new directory too.
+			for dir := filepath.Dir(full); ; dir = filepath.Dir(dir) {
+				if !HasMeta(dir) {
+					visit(dir)
+					break
+				}
+				dirs, err := filepath.Glob(dir)
+				if err != nil {
+					return nil, err
+				}
+				for _, candidate := range dirs {
+					if info, err := os.Stat(candidate); err == nil && info.IsDir() {
+						visit(candidate)
+					}
+				}
+			}
+		}
 	} else {
 		// Walk from the longest leading part without glob syntax.
 		segments := strings.Split(filepath.ToSlash(full), "/")
@@ -79,7 +102,11 @@ func Glob(root, pattern string) ([]string, error) {
 				}
 				return err
 			}
-			if !entry.IsDir() && Match(full, file) {
+			if entry.IsDir() {
+				if visit != nil {
+					visit(file)
+				}
+			} else if Match(full, file) {
 				matches = append(matches, file)
 			}
 			return nil

@@ -58,6 +58,9 @@ type Config struct {
 	// Files are the CUE files the configuration was loaded from
 	Files []string
 
+	// GlobDirs are directories searched while expanding target file lists.
+	GlobDirs []string
+
 	// Overrides replace source fields of dependencies wherever declared
 	Overrides map[string]Override
 

@@ -224,7 +224,7 @@ func addRegeneration(file *ninja.File, opts NinjaOptions) {
 		return NinjaPath(path)
 	}
 	inputs := make([]string, 0, len(opts.Config.Files))
-	for _, path := range opts.Config.Files {
+	for _, path := range slices.Concat(opts.Config.Files, opts.Config.GlobDirs) {
 		inputs = append(inputs, relative(path))
 	}
 	for _, name := range slices.Sorted(maps.Keys(opts.Config.Dependencies)) {

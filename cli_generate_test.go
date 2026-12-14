@@ -3,7 +3,9 @@ package main
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -83,5 +85,57 @@ func TestGenerate_WritesIntoOutDirectory(t *testing.T) {
 	graph, err := os.ReadFile(filepath.Join("build", "gen", "build.ninja"))
 	if err != nil || !strings.Contains(string(graph), "-out") {
 		t.Errorf("regeneration does not write into the out directory: %v", err)
+	}
+}
+
+func TestNinjaTracksSourceGlobs(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("inspects archive using ar")
+	}
+	for _, tool := range []string{"ninja", "ar", "clang"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skip(err)
+		}
+	}
+	dir := t.TempDir()
+	write := func(path, data string) {
+		t.Helper()
+		path = filepath.Join(dir, path)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("clue.cue", `name:"demo"
+targets: api:{type:"static_library",sources:["src/**/*.c"]}`)
+	write("src/a.c", "int a(void){return 1;}")
+	if _, stderr, code := runClue(t, dir, "generate", "ninja"); code != 0 {
+		t.Fatal(stderr)
+	}
+	run := func(name string, args ...string) string {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), name, args...)
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		return string(out)
+	}
+	run("ninja")
+	write("src/sub/b.c", "int b(void){return 2;}")
+	run("ninja")
+	path := filepath.Join(".build", "ninja", "default", "lib", "libapi.a")
+	if got := run("ar", "t", path); !strings.Contains(got, "b.c.o") {
+		t.Fatalf("new source missing: %s", got)
+	}
+	if err := os.Rename(filepath.Join(dir, "src", "sub"), filepath.Join(dir, "away")); err != nil {
+		t.Fatal(err)
+	}
+	run("ninja")
+	if got := run("ar", "t", path); strings.Contains(got, "b.c.o") {
+		t.Fatalf("old source still present: %s", got)
 	}
 }

@@ -328,17 +328,17 @@ func expandTargetGlobs(config *Config, root string, deferMissingDependencies boo
 	}
 	for name, target := range config.Targets {
 		var err error
-		target.Sources, err = expandFileGlobs(root, target.Sources, deferred)
+		target.Sources, err = config.expandFileGlobs(root, target.Sources, deferred)
 		if err != nil {
 			return fmt.Errorf("target %q sources: %w", name, err)
 		}
 		target.Sources = pathglob.Exclude(target.Sources, target.Exclude)
-		target.Headers, err = expandFileGlobs(root, target.Headers, deferred)
+		target.Headers, err = config.expandFileGlobs(root, target.Headers, deferred)
 		if err != nil {
 			return fmt.Errorf("target %q headers: %w", name, err)
 		}
 		if target.Unity != nil {
-			target.Unity.Exclude, err = expandFileGlobs(root, target.Unity.Exclude, deferred)
+			target.Unity.Exclude, err = config.expandFileGlobs(root, target.Unity.Exclude, deferred)
 			if err != nil {
 				return fmt.Errorf("target %q unity exclusions: %w", name, err)
 			}
@@ -357,7 +357,7 @@ func expandTargetGlobs(config *Config, root string, deferMissingDependencies boo
 	return nil
 }
 
-func expandFileGlobs(root string, entries []string, deferred func(string) bool) ([]string, error) {
+func (cfg *Config) expandFileGlobs(root string, entries []string, deferred func(string) bool) ([]string, error) {
 	result := make([]string, 0, len(entries))
 	seen := make(map[string]bool)
 	for _, entry := range entries {
@@ -368,7 +368,7 @@ func expandFileGlobs(root string, entries []string, deferred func(string) bool) 
 			}
 			continue
 		}
-		matches, err := pathglob.Glob(root, entry)
+		matches, err := pathglob.GlobWithDirs(root, entry, func(dir string) { cfg.GlobDirs = append(cfg.GlobDirs, dir) })
 		if err != nil {
 			return nil, fmt.Errorf("invalid pattern %q: %w", entry, err)
 		}
