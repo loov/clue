@@ -43,21 +43,30 @@ func Install(opts InstallOptions) (*InstallResult, error) {
 		return nil, err
 	}
 	result := &InstallResult{Root: root}
+	// Check the whole installation before overwriting any existing files.
+	sources := make(map[string]string)
 	for _, name := range targets {
 		target := opts.Config.Targets[name]
-		for _, artifact := range installArtifacts(opts, target, root) {
-			source, destination := artifact[0], artifact[1]
-			if err := copyInstallFile(source, destination); err != nil {
-				return nil, fmt.Errorf("install target %q: %w", name, err)
-			}
-			result.Files = append(result.Files, destination)
-		}
+		files := installArtifacts(opts, target, root)
 		for _, header := range target.Headers {
 			destination := filepath.Join(root, "include", installedHeaderPath(header, target.Public.Includes))
-			if err := copyInstallFile(header, destination); err != nil {
-				return nil, fmt.Errorf("install header %q: %w", header, err)
+			files = append(files, [2]string{header, destination})
+		}
+		for _, file := range files {
+			source, destination := filepath.Clean(file[0]), file[1]
+			if previous, ok := sources[destination]; ok {
+				if previous != source {
+					return nil, fmt.Errorf("cannot install both %q and %q to %q", previous, source, destination)
+				}
+				continue
 			}
+			sources[destination] = source
 			result.Files = append(result.Files, destination)
+		}
+	}
+	for _, destination := range result.Files {
+		if err := copyInstallFile(sources[destination], destination); err != nil {
+			return nil, fmt.Errorf("install %q: %w", destination, err)
 		}
 	}
 	return result, nil

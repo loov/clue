@@ -79,3 +79,29 @@ func TestInstallPreservesSourceFile(t *testing.T) {
 		}
 	}
 }
+
+func TestInstallConflictingHeaders(t *testing.T) {
+	t.Chdir(t.TempDir())
+	cfg := &config.Config{Targets: map[string]config.Target{}}
+	for _, name := range []string{"a", "b"} {
+		if err := os.Mkdir(name, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		header := filepath.Join(name, "api.h")
+		if err := os.WriteFile(header, []byte(name), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cfg.Targets[name] = config.Target{Name: name, Type: "interface_library", Headers: []string{header}, Public: config.Usage{Includes: []string{name}}}
+	}
+	opts := InstallOptions{Config: cfg, Prefix: "stage"}
+	if _, err := Install(opts); err == nil {
+		t.Fatal("accepted conflicting headers")
+	}
+	if _, err := os.Stat(opts.Prefix); !os.IsNotExist(err) {
+		t.Fatal("copied files before checking for collisions")
+	}
+	cfg.Targets["b"] = cfg.Targets["a"]
+	if result, err := Install(opts); err != nil || len(result.Files) != 1 {
+		t.Fatalf("shared header: %v, %v", result, err)
+	}
+}
