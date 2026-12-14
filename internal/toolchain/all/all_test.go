@@ -199,15 +199,18 @@ func TestNewConfiguredToolchain_MacOSDefaults(t *testing.T) {
 		t.Skipf("no macOS SDK: %v", err)
 	}
 	other := map[string]string{"arm64": "amd64", "amd64": "arm64"}[host.Arch]
-	tc, err := NewConfiguredToolchain("clang", toolchain.Platform{OS: "darwin", Arch: other}, Config{MacOSDeploymentTarget: "13.0"})
-	if err != nil {
-		t.Fatal(err)
-	}
 	triple := map[string]string{"amd64": "x86_64", "arm64": "arm64"}[other] + "-apple-macos"
 	want := []string{"--target=" + triple, "--sysroot=" + strings.TrimSpace(string(sdk)), "-mmacosx-version-min=13.0"}
-	for _, flags := range [][]string{tc.CompilerFlags(toolchain.Flags{}), tc.LinkerFlags(toolchain.Flags{}, nil)} {
-		if !slices.Equal(flags[:len(want)], want) {
-			t.Errorf("flags = %q, want them to start with %q", flags, want)
+	for _, drivers := range []Config{{}, {CC: "clang"}, {CXX: "clang++"}, {CC: "clang", CXX: "clang++"}} {
+		drivers.MacOSDeploymentTarget = "13.0"
+		tc, err := NewConfiguredToolchain("clang", toolchain.Platform{OS: "darwin", Arch: other}, drivers)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, flags := range [][]string{tc.CompilerFlags(toolchain.Flags{}), tc.LinkerFlags(toolchain.Flags{}, nil)} {
+			if len(flags) < len(want) || !slices.Equal(flags[:len(want)], want) {
+				t.Errorf("drivers %+v: flags = %q, want them to start with %q", drivers, flags, want)
+			}
 		}
 	}
 }

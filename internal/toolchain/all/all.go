@@ -166,7 +166,7 @@ func TryToolchainsForLanguages(names []string, target toolchain.Platform, requir
 // triple when building for the other architecture. A plain upstream clang
 // finds neither by itself.
 func macOSDefaults(target toolchain.Platform, config Config) Config {
-	if config.TargetTriple == "" && target.Arch != toolchain.HostPlatform().Arch && config.CC == "" && config.CXX == "" {
+	if config.TargetTriple == "" && target.Arch != toolchain.HostPlatform().Arch {
 		if arch, ok := map[string]string{"amd64": "x86_64", "arm64": "arm64"}[target.Arch]; ok {
 			config.TargetTriple = arch + "-apple-macos"
 		}
