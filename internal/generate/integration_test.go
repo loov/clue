@@ -427,7 +427,7 @@ func TestNinjaReplacesOptionalArchive(t *testing.T) {
 	core.Optional = true
 	core.FileName = "core library.a"
 	platform := toolchain.HostPlatform()
-	output := plan.TargetOutput(core, ".build", "debug", platform)
+	output := plan.TargetOutput(core, "build dir", "debug", platform)
 	for _, name := range core.Sources {
 		if err := os.WriteFile(name, []byte("int "+name[:1]+";"), 0o644); err != nil {
 			t.Fatal(err)
@@ -436,7 +436,7 @@ func TestNinjaReplacesOptionalArchive(t *testing.T) {
 	for count := 2; count >= 1; count-- {
 		core.Sources = core.Sources[:count]
 		cfg.Targets["core"] = core
-		if err := Ninja(t.Context(), NinjaOptions{Config: cfg}); err != nil {
+		if err := Ninja(t.Context(), NinjaOptions{Config: cfg, BuildDir: "build dir"}); err != nil {
 			t.Fatal(err)
 		}
 		if out, err := exec.Command("ninja").CombinedOutput(); err != nil {

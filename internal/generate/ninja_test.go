@@ -220,7 +220,7 @@ func TestNinja_ConnectsCrossTargetModulesAndHeaderUnits(t *testing.T) {
 	for _, want := range []string{
 		"rule header_unit\n  command = $cxx @$out.rsp\n",
 		"rule module_partition\n  command = $cxx @$out.rsp\n",
-		"rule cxx\n  command = $cxx @$object.rsp\n",
+		"rule cxx\n  command = $cxx @\"$object.rsp\"\n",
 		"build .build/debug/modules/modules/math@detail.pcm: module_partition math-detail.cpp",
 		".build/debug/modules/modules/math.pcm",
 		".build/debug/modules/modules/math@detail.pcm",
@@ -798,7 +798,7 @@ func TestNinja_MSVCUsesNativeSyntax(t *testing.T) {
 	}
 	content := buf.String()
 	checks := []string{
-		`command = cmd /d /c set "VSLANG=1033"&& "$cc" @$object.rsp`,
+		`command = cmd /d /c set "VSLANG=1033"&& "$cc" @"$object.rsp"`,
 		`command = cmd /d /c set "VSLANG=1033"&& "$cxx" @$out.rsp`,
 		"rspfile_content = $args",
 		"deps = msvc",
@@ -1092,7 +1092,7 @@ func TestNinjaUsesResponseFilesForGCCStyleCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	content := output.String()
-	for _, want := range []string{"command = $cxx @$object.rsp", "rspfile = $object.rsp", "command = $cxx @$out.rsp", "rspfile = $out.rsp", "rspfile_content = $args"} {
+	for _, want := range []string{"command = $cxx @\"$object.rsp\"", "rspfile = $object.rsp", "command = $cxx @$out.rsp", "rspfile = $out.rsp", "rspfile_content = $args"} {
 		if !strings.Contains(content, want) {
 			t.Errorf("Ninja output missing %q:\n%s", want, content)
 		}
@@ -1476,7 +1476,7 @@ func TestNinja_LauncherWrapsCompilesOnly(t *testing.T) {
 	if toolchain.HostPlatform() != (toolchain.Platform{OS: "linux", Arch: "amd64"}) {
 		cxx = "x86_64-linux-gnu-clang++"
 	}
-	for _, want := range []string{"cxx_compile = ccache " + cxx, "command = $cxx_compile @$object.rsp", "command = $cxx @$out.rsp"} {
+	for _, want := range []string{"cxx_compile = ccache " + cxx, "command = $cxx_compile @\"$object.rsp\"", "command = $cxx @$out.rsp"} {
 		if !strings.Contains(content, want) {
 			t.Errorf("Ninja output missing %q:\n%s", want, content)
 		}
