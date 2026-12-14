@@ -43,7 +43,7 @@ func addNinjaRules(file *ninja.File, msvc, launcher bool) {
 			ninja.Rule{Name: "link", Command: `"$link" @$out.rsp`, Rspfile: "$out.rsp", RspfileContent: "$args", Description: "LINK $out"},
 			ninja.Rule{Name: "link_shared", Command: `"$link" @$out.rsp`, Rspfile: "$out.rsp", RspfileContent: "$args", Description: "LINK_SHARED $out"},
 			ninja.Rule{Name: "ar", Command: `"$ar" $args`, Description: "LIB $out"},
-			ninja.Rule{Name: "header_unit", Command: `"$cxx" @$out.rsp`, Rspfile: "$out.rsp", RspfileContent: "$huflags", Description: "HEADER_UNIT $out"},
+			ninja.Rule{Name: "header_unit", Command: `set "VSLANG=1033"&& "$cxx" @$out.rsp`, Deps: ninja.DepsMSVC, MSVCDepsPrefix: "Note: including file:", Rspfile: "$out.rsp", RspfileContent: "$huflags", Description: "HEADER_UNIT $out"},
 		)
 	} else {
 		// ar updates archives in place and would keep removed members.
@@ -69,7 +69,7 @@ func addNinjaRules(file *ninja.File, msvc, launcher bool) {
 			ninja.Rule{Name: "link_shared", Command: "$cxx @$out.rsp", Rspfile: "$out.rsp", RspfileContent: "$args", Description: "LINK_SHARED $out"},
 			ninja.Rule{Name: "link_shared_c", Command: "$cc @$out.rsp", Rspfile: "$out.rsp", RspfileContent: "$args", Description: "LINK_SHARED $out"},
 			ninja.Rule{Name: "ar", Command: archive, Description: "AR $out"},
-			ninja.Rule{Name: "header_unit", Command: "$cxx @$out.rsp", Rspfile: "$out.rsp", RspfileContent: "$huflags", Description: "HEADER_UNIT $out"},
+			ninja.Rule{Name: "header_unit", Command: "$cxx @$out.rsp", Depfile: "$out.d", Deps: ninja.DepsGCC, Rspfile: "$out.rsp", RspfileContent: "$huflags", Description: "HEADER_UNIT $out"},
 		)
 	}
 	*file = append(*file, ninja.Rule{

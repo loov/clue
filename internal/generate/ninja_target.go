@@ -133,6 +133,11 @@ func generateTargetBuilds(file *ninja.File, opts NinjaOptions, variant string, v
 		})
 		headerInputs := ninjaPaths(slices.Sorted(maps.Values(builtHeaderUnits)))
 		ninjaOutput := ninjaPathLocal(output)
+		if tc.Name() == "msvc" {
+			arguments = append(arguments, "/showIncludes")
+		} else {
+			arguments = append(arguments, "-MD", "-MF", ninjaOutput+".d", "-MQ", ninjaOutput)
+		}
 		statement := ninja.Build{
 			Rule: "header_unit", Out: []string{ninjaOutput}, InImplicit: headerInputs,
 			InOrderOnly: append(append([]string(nil), externalDependencies...), buildDependencies...),

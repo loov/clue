@@ -22,7 +22,8 @@ func TestNinjaBuildsCrossTargetModulesPartitionsAndHeaderUnits(t *testing.T) {
 	for name, content := range map[string]string{
 		"math-detail.cpp": "module math:detail;\nint detail() { return 40; }\n",
 		"math.cppm":       "export module math;\nimport :detail;\nexport int answer() { return detail(); }\n",
-		"answer.hpp":      "inline int header_answer() { return 2; }\n",
+		"answer.hpp":      "#include \"value.h\"\ninline int header_answer() { return VALUE; }\n",
+		"value.h":         "#define VALUE 2\n",
 		"main.cpp":        "import math;\nimport \"answer.hpp\";\nint main() { return answer() + header_answer() - 42; }\n",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
@@ -55,5 +56,15 @@ func TestNinjaBuildsCrossTargetModulesPartitionsAndHeaderUnits(t *testing.T) {
 	}
 	if err := exec.Command(filepath.Join(".build", "debug", "bin", plan.ExecutableName("app", toolchain.HostPlatform()))).Run(); err != nil {
 		t.Fatalf("module executable failed: %v", err)
+	}
+	if err := os.WriteFile("value.h", []byte("#define VALUE 12\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if output, err := exec.Command("ninja", "debug").CombinedOutput(); err != nil {
+		t.Fatalf("ninja rebuild: %v\n%s", err, output)
+	}
+	app := exec.Command(filepath.Join(".build", "debug", "bin", plan.ExecutableName("app", toolchain.HostPlatform())))
+	if err := app.Run(); err == nil || app.ProcessState == nil || app.ProcessState.ExitCode() != 10 {
+		t.Fatalf("nested header change did not reach importer: %v", err)
 	}
 }
