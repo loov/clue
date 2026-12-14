@@ -14,10 +14,6 @@ import (
 )
 
 func TestWatchReloadsGlobsAndRecoversFromInvalidConfig(t *testing.T) {
-	if os.Getenv("CLUE_WATCH_HELPER") == "1" {
-		runCLI(t.Context(), []string{"watch"}, "test")
-		return
-	}
 	testclue.SkipIfNoClang(t)
 	dir := t.TempDir()
 	write := func(name, contents string) {
@@ -33,9 +29,8 @@ targets: api: {type: "static_library", sources: ["*.c"]}`
 
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestWatchReloadsGlobsAndRecoversFromInvalidConfig$")
+	cmd := exec.CommandContext(ctx, clueBinary, "watch")
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "CLUE_WATCH_HELPER=1")
 	output, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)

@@ -5,7 +5,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"testing"
 )
 
@@ -19,14 +18,6 @@ func TestRaylibExampleCrossCompilesEveryDesktopTarget(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(fixture, filepath.FromSlash(name))); err != nil {
 			t.Fatalf("Raylib fixture %q: %v", name, err)
 		}
-	}
-
-	binary := filepath.Join(t.TempDir(), "clue")
-	if runtime.GOOS == "windows" {
-		binary += ".exe"
-	}
-	if output, err := exec.CommandContext(t.Context(), "go", "build", "-o", binary, ".").CombinedOutput(); err != nil {
-		t.Fatalf("build Clue: %v\n%s", err, output)
 	}
 
 	tests := []struct {
@@ -43,7 +34,7 @@ func TestRaylibExampleCrossCompilesEveryDesktopTarget(t *testing.T) {
 			if err := os.CopyFS(project, os.DirFS(fixture)); err != nil {
 				t.Fatal(err)
 			}
-			command := exec.CommandContext(t.Context(), binary, "-dir", project, "-target", test.target, "-quiet", "build")
+			command := exec.CommandContext(t.Context(), clueBinary, "-dir", project, "-target", test.target, "-quiet", "build")
 			if output, err := command.CombinedOutput(); err != nil {
 				t.Fatalf("build %s target: %v\n%s", test.target, err, output)
 			}

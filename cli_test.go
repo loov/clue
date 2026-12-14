@@ -17,18 +17,7 @@ import (
 func runClue(t *testing.T, dir string, args ...string) (stdout, stderr string, exitCode int) {
 	t.Helper()
 
-	// Create temp directory for test binary (auto-cleaned by Go test framework)
-	tmpDir := t.TempDir()
-	binaryPath := testExecutablePath(tmpDir, "clue_test_bin")
-
-	// Build clue in temp directory (main.go is at project root)
-	clueCmd := exec.Command("go", "build", "-o", binaryPath, ".")
-	clueCmd.Dir = "."
-	if err := clueCmd.Run(); err != nil {
-		t.Fatalf("failed to build clue: %v", err)
-	}
-
-	cmd := exec.Command(binaryPath, args...)
+	cmd := exec.Command(clueBinary, args...)
 	cmd.Dir = dir
 
 	var outBuf, errBuf bytes.Buffer

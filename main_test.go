@@ -2,6 +2,7 @@ package main
 
 import (
 	"embed"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -12,6 +13,27 @@ import (
 
 	"github.com/loov/clue/internal/config"
 )
+
+// All CLI scenarios run the same binary against separate temporary projects.
+// Keep it available for commands Ninja invokes during regeneration.
+var clueBinary string
+
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "clue-test-*")
+	if err != nil {
+		panic(err)
+	}
+	defer func() {
+		if err := os.RemoveAll(dir); err != nil {
+			panic(err)
+		}
+	}()
+	clueBinary = testExecutablePath(dir, "clue")
+	if output, err := exec.Command("go", "build", "-o", clueBinary, ".").CombinedOutput(); err != nil {
+		panic(fmt.Errorf("build clue: %w\n%s", err, output))
+	}
+	m.Run()
+}
 
 // Directory embeds omit hidden build and dependency directories. Each CLI
 // test gets fresh sources without cleaning a developer's existing build.
@@ -41,21 +63,11 @@ func testExecutablePath(dir, name string) string {
 }
 
 func TestValidateCommand_AcceptsValidConfiguration(t *testing.T) {
-	// Build the binary first
-	tempDir := t.TempDir()
-	binary := testExecutablePath(tempDir, "clue")
-
-	cmd := exec.Command("go", "build", "-o", binary, ".")
-	cmd.Dir = "."
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("Failed to build: %v\n%s", err, out)
-	}
-
 	// Find testdata directory
 	testdataDir := filepath.Join("testdata", "sample")
 
 	// Test validate command (flags before command for Go's flag package)
-	cmd = exec.Command(binary, "-dir", testdataDir, "-v", "validate")
+	cmd := exec.Command(clueBinary, "-dir", testdataDir, "-v", "validate")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("validate failed: %v\n%s", err, out)
@@ -79,18 +91,10 @@ func TestValidateCommand_AcceptsValidConfiguration(t *testing.T) {
 }
 
 func TestValidateCommand_AcceptsSelectedVariant(t *testing.T) {
-	tempDir := t.TempDir()
-	binary := testExecutablePath(tempDir, "clue")
-
-	cmd := exec.Command("go", "build", "-o", binary, ".")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("Failed to build: %v\n%s", err, out)
-	}
-
 	testdataDir := filepath.Join("testdata", "sample")
 
 	// Test with release variant (flags before command)
-	cmd = exec.Command(binary, "-dir", testdataDir, "-variant", "release", "-v", "validate")
+	cmd := exec.Command(clueBinary, "-dir", testdataDir, "-variant", "release", "-v", "validate")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("validate with variant failed: %v\n%s", err, out)
@@ -103,14 +107,6 @@ func TestValidateCommand_AcceptsSelectedVariant(t *testing.T) {
 }
 
 func TestValidateCommand_ReportsSchemaErrors(t *testing.T) {
-	tempDir := t.TempDir()
-	binary := testExecutablePath(tempDir, "clue")
-
-	cmd := exec.Command("go", "build", "-o", binary, ".")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("Failed to build: %v\n%s", err, out)
-	}
-
 	// Create invalid config (empty sources is invalid)
 	invalidDir := t.TempDir()
 	invalidConfig := `{
@@ -128,7 +124,7 @@ func TestValidateCommand_ReportsSchemaErrors(t *testing.T) {
 	}
 
 	// Should fail validation
-	cmd = exec.Command(binary, "-dir", invalidDir, "validate")
+	cmd := exec.Command(clueBinary, "-dir", invalidDir, "validate")
 	out, _ := cmd.CombinedOutput()
 
 	output := string(out)
@@ -139,15 +135,7 @@ func TestValidateCommand_ReportsSchemaErrors(t *testing.T) {
 }
 
 func TestVersionFlag_PrintsVersion(t *testing.T) {
-	tempDir := t.TempDir()
-	binary := testExecutablePath(tempDir, "clue")
-
-	cmd := exec.Command("go", "build", "-o", binary, ".")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("Failed to build: %v\n%s", err, out)
-	}
-
-	cmd = exec.Command(binary, "--version")
+	cmd := exec.Command(clueBinary, "--version")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("--version failed: %v\n%s", err, out)
@@ -159,19 +147,11 @@ func TestVersionFlag_PrintsVersion(t *testing.T) {
 }
 
 func TestValidateCommand_RejectsProjectWithoutTargets(t *testing.T) {
-	tempDir := t.TempDir()
-	binary := testExecutablePath(tempDir, "clue")
-
-	cmd := exec.Command("go", "build", "-o", binary, ".")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("Failed to build: %v\n%s", err, out)
-	}
-
 	// Create empty directory (no clue.cue)
 	emptyDir := t.TempDir()
 
 	// An empty project still fails with an actionable discovery error.
-	cmd = exec.Command(binary, "-dir", emptyDir, "validate")
+	cmd := exec.Command(clueBinary, "-dir", emptyDir, "validate")
 	out, _ := cmd.CombinedOutput()
 
 	output := string(out)
@@ -185,12 +165,6 @@ func TestBuild_DiscoversProjectWithoutConfiguration(t *testing.T) {
 		if _, err := exec.LookPath(tool); err != nil {
 			t.Skipf("%s is not installed", tool)
 		}
-	}
-
-	tempDir := t.TempDir()
-	binary := testExecutablePath(tempDir, "clue")
-	if out, err := exec.Command("go", "build", "-o", binary, ".").CombinedOutput(); err != nil {
-		t.Fatalf("Failed to build: %v\n%s", err, out)
 	}
 
 	project := t.TempDir()
@@ -209,21 +183,13 @@ func TestBuild_DiscoversProjectWithoutConfiguration(t *testing.T) {
 		}
 	}
 
-	cmd := exec.Command(binary, "-dir", project, "-quiet", "build")
+	cmd := exec.Command(clueBinary, "-dir", project, "-quiet", "build")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("zero-config build failed: %v\n%s", err, out)
 	}
 }
 
 func TestBuild_ReportsDependencyCycle(t *testing.T) {
-	tempDir := t.TempDir()
-	binary := testExecutablePath(tempDir, "clue")
-
-	cmd := exec.Command("go", "build", "-o", binary, ".")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("Failed to build: %v\n%s", err, out)
-	}
-
 	// Create config with cyclic dependencies
 	cycleDir := t.TempDir()
 	cycleConfig := `{
@@ -248,7 +214,7 @@ func TestBuild_ReportsDependencyCycle(t *testing.T) {
 	}
 
 	// Should fail with cycle detection error
-	cmd = exec.Command(binary, "-dir", cycleDir, "validate")
+	cmd := exec.Command(clueBinary, "-dir", cycleDir, "validate")
 	out, _ := cmd.CombinedOutput()
 
 	output := string(out)
@@ -262,18 +228,10 @@ func TestBuild_BuildsMultipleTargets(t *testing.T) {
 		t.Skip("clang++ not available")
 	}
 
-	tempDir := t.TempDir()
-	binary := testExecutablePath(tempDir, "clue")
-
-	cmd := exec.Command("go", "build", "-o", binary, ".")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("Failed to build: %v\n%s", err, out)
-	}
-
 	testdataDir := freshProject(t, "multi-target")
 
 	// Build the project - must run from project dir due to relative paths
-	cmd = exec.Command(binary, "build")
+	cmd := exec.Command(clueBinary, "build")
 	cmd.Dir = testdataDir
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -325,18 +283,10 @@ func TestBuild_VerboseModePrintsCommands(t *testing.T) {
 		t.Skip("clang++ not available")
 	}
 
-	tempDir := t.TempDir()
-	binary := testExecutablePath(tempDir, "clue")
-
-	cmd := exec.Command("go", "build", "-o", binary, ".")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("Failed to build: %v\n%s", err, out)
-	}
-
 	testdataDir := freshProject(t, "multi-target")
 
 	// Build with verbose flag
-	cmd = exec.Command(binary, "-v", "build")
+	cmd := exec.Command(clueBinary, "-v", "build")
 	cmd.Dir = testdataDir
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -355,25 +305,17 @@ func TestClean_RemovesBuildArtifacts(t *testing.T) {
 		t.Skip("clang++ not available")
 	}
 
-	tempDir := t.TempDir()
-	binary := testExecutablePath(tempDir, "clue")
-
-	cmd := exec.Command("go", "build", "-o", binary, ".")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("Failed to build: %v\n%s", err, out)
-	}
-
 	testdataDir := freshProject(t, "multi-target")
 
 	// Build first
-	cmd = exec.Command(binary, "build")
+	cmd := exec.Command(clueBinary, "build")
 	cmd.Dir = testdataDir
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("Build failed: %v\n%s", err, out)
 	}
 
 	// Clean the unnamed variant
-	cmd = exec.Command(binary, "clean")
+	cmd = exec.Command(clueBinary, "clean")
 	cmd.Dir = testdataDir
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -386,7 +328,7 @@ func TestClean_RemovesBuildArtifacts(t *testing.T) {
 	}
 
 	// Clean all (flags before command per decision 01-05)
-	cmd = exec.Command(binary, "--all", "clean")
+	cmd = exec.Command(clueBinary, "--all", "clean")
 	cmd.Dir = testdataDir
 	out, err = cmd.CombinedOutput()
 	if err != nil {
@@ -406,18 +348,10 @@ func TestBuild_LinksSystemLibraries(t *testing.T) {
 		t.Skip("clang++ not available")
 	}
 
-	tempDir := t.TempDir()
-	binary := testExecutablePath(tempDir, "clue")
-
-	cmd := exec.Command("go", "build", "-o", binary, ".")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("Failed to build: %v\n%s", err, out)
-	}
-
 	testdataDir := freshProject(t, "syslibs-test")
 
 	// Build with verbose flag to see linker command
-	cmd = exec.Command(binary, "-v", "build")
+	cmd := exec.Command(clueBinary, "-v", "build")
 	cmd.Dir = testdataDir
 	output, err := cmd.CombinedOutput()
 	if err != nil {
@@ -450,13 +384,6 @@ func TestBuild_LinksSystemLibraries(t *testing.T) {
 
 func TestTargetFlag_UsesHostPlatformWhenEmpty(t *testing.T) {
 	// Test that empty target uses HostPlatform
-	tempDir := t.TempDir()
-	binary := testExecutablePath(tempDir, "clue")
-
-	cmd := exec.Command("go", "build", "-o", binary, ".")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("Failed to build: %v\n%s", err, out)
-	}
 
 	testdataDir := t.TempDir()
 	// Create minimal config without variants
@@ -475,7 +402,7 @@ func TestTargetFlag_UsesHostPlatformWhenEmpty(t *testing.T) {
 	}
 
 	// Build without target flag (should use host platform)
-	cmd = exec.Command(binary, "build")
+	cmd := exec.Command(clueBinary, "build")
 	cmd.Dir = testdataDir
 	output, _ := cmd.CombinedOutput()
 
@@ -488,13 +415,6 @@ func TestTargetFlag_UsesHostPlatformWhenEmpty(t *testing.T) {
 
 func TestTargetFlag_AcceptsSupportedPlatform(t *testing.T) {
 	// Test that a supported cross-compilation target parses correctly.
-	tempDir := t.TempDir()
-	binary := testExecutablePath(tempDir, "clue")
-
-	cmd := exec.Command("go", "build", "-o", binary, ".")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("Failed to build: %v\n%s", err, out)
-	}
 
 	testdataDir := t.TempDir()
 	// Create minimal config without variants
@@ -516,7 +436,7 @@ func TestTargetFlag_AcceptsSupportedPlatform(t *testing.T) {
 	if runtime.GOOS == "linux" && runtime.GOARCH == "amd64" {
 		target = "linux-arm64"
 	}
-	cmd = exec.Command(binary, "--target="+target, "build")
+	cmd := exec.Command(clueBinary, "--target="+target, "build")
 	cmd.Dir = testdataDir
 	output, _ := cmd.CombinedOutput()
 
@@ -530,13 +450,6 @@ func TestTargetFlag_AcceptsSupportedPlatform(t *testing.T) {
 
 func TestTargetFlag_RejectsMalformedPlatform(t *testing.T) {
 	// Test that --target=invalid produces error
-	tempDir := t.TempDir()
-	binary := testExecutablePath(tempDir, "clue")
-
-	cmd := exec.Command("go", "build", "-o", binary, ".")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("Failed to build: %v\n%s", err, out)
-	}
 
 	testdataDir := t.TempDir()
 	// Create minimal config
@@ -555,7 +468,7 @@ func TestTargetFlag_RejectsMalformedPlatform(t *testing.T) {
 	}
 
 	// Build with invalid target
-	cmd = exec.Command(binary, "--target=invalid", "build")
+	cmd := exec.Command(clueBinary, "--target=invalid", "build")
 	cmd.Dir = testdataDir
 	output, err := cmd.CombinedOutput()
 
@@ -572,13 +485,6 @@ func TestTargetFlag_RejectsMalformedPlatform(t *testing.T) {
 
 func TestTargetFlag_RejectsUnsupportedPlatform(t *testing.T) {
 	// Test that --target=freebsd-amd64 produces error with supported platforms list
-	tempDir := t.TempDir()
-	binary := testExecutablePath(tempDir, "clue")
-
-	cmd := exec.Command("go", "build", "-o", binary, ".")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("Failed to build: %v\n%s", err, out)
-	}
 
 	testdataDir := t.TempDir()
 	// Create minimal config
@@ -597,7 +503,7 @@ func TestTargetFlag_RejectsUnsupportedPlatform(t *testing.T) {
 	}
 
 	// Build with unsupported target
-	cmd = exec.Command(binary, "--target=freebsd-amd64", "build")
+	cmd := exec.Command(clueBinary, "--target=freebsd-amd64", "build")
 	cmd.Dir = testdataDir
 	output, err := cmd.CombinedOutput()
 

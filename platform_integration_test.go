@@ -58,14 +58,7 @@ targets: app: {
 		}
 	}
 
-	binary := filepath.Join(root, "clue")
-	if runtime.GOOS == "windows" {
-		binary += ".exe"
-	}
-	if output, err := exec.Command("go", "build", "-o", binary, ".").CombinedOutput(); err != nil {
-		t.Fatalf("build clue: %v\n%s", err, output)
-	}
-	command := exec.Command(binary, "-dir", project, "-quiet", "build")
+	command := exec.Command(clueBinary, "-dir", project, "-quiet", "build")
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("build with %s in %q: %v\n%s", toolchainName, project, err, output)
 	}
