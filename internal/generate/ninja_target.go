@@ -61,7 +61,7 @@ func generateTargetBuilds(file *ninja.File, opts NinjaOptions, variant string, v
 			return nil, fmt.Errorf("custom target %q uses variant placeholders, so each variant needs its own outputs: add {variant} or {buildDir} to its outputs", target.Name)
 		}
 		if emitSharedRules || perVariant {
-			command, commandFiles, err := ninjaArgvCommand(expanded.Command, filepath.Join(opts.BuildDir, variant, plan.WorkName(target.Name), "command.json"), hostWindows)
+			command, commandFiles, err := opts.ninjaArgvCommand(expanded.Command, filepath.Join(opts.BuildDir, variant, plan.WorkName(target.Name), "command.json"), hostWindows)
 			if err != nil {
 				return nil, err
 			}
@@ -242,17 +242,17 @@ func generateTargetBuilds(file *ninja.File, opts NinjaOptions, variant string, v
 		arguments = append(arguments, plan.WholeArchiveArguments(tc, opts.Platform, archives)...)
 		argumentInputs = append(arguments, libraries...)
 	}
+	linkReads := ninjaPaths(slices.Clone(dependencyPlan.LinkReads))
 	argumentOutput := NinjaPath(targetPlan.Output)
 	if len(target.Exports) > 0 {
 		script := filepath.Join(targetPlan.ObjectDir, "exports.map")
 		exportFlags := plan.ExportArguments(tc, opts.Platform, target.Exports, NinjaPath(script))
 		if slices.ContainsFunc(exportFlags, func(flag string) bool { return strings.HasPrefix(flag, "-Wl,--version-script=") }) {
-			if err := os.MkdirAll(targetPlan.ObjectDir, 0o755); err != nil {
+			input, err := opts.writeGenerated(script, []byte(plan.VersionScript(target.Exports)))
+			if err != nil {
 				return nil, err
 			}
-			if err := os.WriteFile(script, []byte(plan.VersionScript(target.Exports)), 0o644); err != nil {
-				return nil, err
-			}
+			linkReads = append(linkReads, input)
 		}
 		buildCfg.RawLinker = append(slices.Clone(buildCfg.RawLinker), exportFlags...)
 	}
@@ -278,7 +278,7 @@ func generateTargetBuilds(file *ninja.File, opts NinjaOptions, variant string, v
 		*file = append(*file, ninja.Build{
 			Rule:       rule,
 			In:         linkInputs,
-			InImplicit: ninjaPaths(slices.Clone(dependencyPlan.LinkReads)),
+			InImplicit: linkReads,
 			Out:        []string{outputPath},
 			Vars:       ninja.Vars{{Key: "args", Val: ninjaResponseArguments(tc, invocation.Arguments)}},
 		})
@@ -320,7 +320,7 @@ func generateTargetBuilds(file *ninja.File, opts NinjaOptions, variant string, v
 		statement := ninja.Build{
 			Rule:       rule,
 			In:         linkInputs,
-			InImplicit: ninjaPaths(slices.Clone(dependencyPlan.LinkReads)),
+			InImplicit: linkReads,
 			Out:        []string{outputPath},
 			Vars:       ninja.Vars{{Key: "args", Val: ninjaResponseArguments(tc, invocation.Arguments)}},
 		}
@@ -358,10 +358,8 @@ func addBundleFinish(file *ninja.File, opts NinjaOptions, variant string, target
 			return "", err
 		}
 		source = filepath.Join(opts.BuildDir, variant, plan.WorkName(target.Name), "Info.plist")
-		if err := os.MkdirAll(filepath.Dir(source), 0o755); err != nil {
-			return "", err
-		}
-		if err := writeIfChanged(source, []byte(generated)); err != nil {
+		source, err = opts.writeGenerated(source, []byte(generated))
+		if err != nil {
 			return "", err
 		}
 	}
@@ -375,7 +373,7 @@ if [ -n "$5" ]; then
   out=$(codesign --force --sign "$5" "$4" 2>&1) || { echo "$out" >&2; exit 1; }
 fi
 touch "$6"`
-	command, commandFiles, err := ninjaArgvCommand([]string{
+	command, commandFiles, err := opts.ninjaArgvCommand([]string{
 		"sh", "-c", script, "bundle", NinjaPath(source), NinjaPath(bundle.InfoPlist), NinjaPath(bundle.PkgInfo),
 		NinjaPath(bundle.Dir), bundle.Sign, NinjaPath(stamp), NinjaPath(bundle.Binary), NinjaPath(bundle.Module),
 	}, filepath.Join(opts.BuildDir, variant, plan.WorkName(target.Name), "bundle.json"), hostWindows)
@@ -437,7 +435,7 @@ var hostWindows = toolchain.HostPlatform().OS == "windows"
 // the files it reads. A Ninja command is one line, and on Windows no quoting
 // carries a newline in an argument, so there an argv with a multi-line
 // argument is written to argsFile as JSON, which "clue exec" runs.
-func ninjaArgvCommand(argv []string, argsFile string, windows bool) (string, []string, error) {
+func (opts NinjaOptions) ninjaArgvCommand(argv []string, argsFile string, windows bool) (string, []string, error) {
 	if !windows || !slices.ContainsFunc(argv, func(argument string) bool { return strings.Contains(argument, "\n") }) {
 		return ninjaShellCommand(argv), nil, nil
 	}
@@ -445,14 +443,26 @@ func ninjaArgvCommand(argv []string, argsFile string, windows bool) (string, []s
 	if err != nil {
 		return "", nil, err
 	}
-	if err := os.MkdirAll(filepath.Dir(argsFile), 0o755); err != nil {
+	input, err := opts.writeGenerated(argsFile, data)
+	if err != nil {
 		return "", nil, err
 	}
-	// An unchanged file keeps its time, so the command does not run again.
-	if err := writeIfChanged(argsFile, data); err != nil {
-		return "", nil, err
+	return "$clue exec " + ninjaShellCommand([]string{input}), []string{input}, nil
+}
+
+// writeGenerated registers the producer and returns the consuming edge's input.
+func (opts NinjaOptions) writeGenerated(path string, data []byte) (string, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return "", err
 	}
-	return "$clue exec " + ninjaShellCommand([]string{NinjaPath(argsFile)}), []string{ninjaPathLocal(argsFile)}, nil
+	if err := writeIfChanged(path, data); err != nil {
+		return "", err
+	}
+	input := ninjaPathLocal(path)
+	if opts.generated != nil {
+		opts.generated[input] = true
+	}
+	return input, nil
 }
 
 // ninjaShellCommand quotes a custom target's argument vector for the ninja

@@ -113,6 +113,7 @@ func TestNinja_CompilesGeneratedUnitySources(t *testing.T) {
 	}
 	cfg := createMinimalConfig("myapp", "executable", sources)
 	target := cfg.Targets["myapp"]
+	target.Exports = []string{"example"}
 	target.Unity = &config.UnityBuild{BatchSize: 8}
 	cfg.Targets["myapp"] = target
 	var output bytes.Buffer
@@ -122,6 +123,9 @@ func TestNinja_CompilesGeneratedUnitySources(t *testing.T) {
 		Platform: toolchain.Platform{OS: "linux", Arch: "amd64"},
 	}); err != nil {
 		t.Fatal(err)
+	}
+	if strings.Count(output.String(), "exports.map") < 3 {
+		t.Fatalf("expected export script as a regeneration output, link input and flag:\n%s", output.String())
 	}
 	if !strings.Contains(output.String(), "unity-cpp-001.cpp: regen") {
 		t.Fatalf("missing producer for unity file:\n%s", output.String())

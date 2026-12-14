@@ -239,3 +239,54 @@ targets: {
 		})
 	}
 }
+
+func TestNinjaRecreatesGeneratedInputs(t *testing.T) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		t.Skip("requires Darwin bundles or ELF version scripts")
+	}
+	for _, tool := range []string{"ninja", "clang"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skip(err)
+		}
+	}
+	t.Chdir(t.TempDir())
+	extra, generated := `type:"shared_library",exports:["example"]`, "obj/exports.map"
+	if runtime.GOOS == "darwin" {
+		extra, generated = `type:"bundle",bundle:{extension:"clap",identifier:"local.plugin"}`, "Info.plist"
+	}
+	for name, body := range map[string]string{
+		"clue.cue": `name:"demo"
+targets:plugin:{sources:["plugin.c","other.c"],unity:{},` + extra + `}`,
+		"plugin.c": "int example(void){return 1;}",
+		"other.c":  "int other(void){return 2;}",
+	} {
+		if err := os.WriteFile(name, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, stderr, code := runClue(t, ".", "generate", "ninja"); code != 0 {
+		t.Fatal(stderr)
+	}
+	run := func() string {
+		t.Helper()
+		out, err := exec.CommandContext(t.Context(), "ninja").CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		return string(out)
+	}
+	run()
+	for _, file := range []string{generated, "unity/unity-c-001.c"} {
+		path := filepath.Join(".build/ninja/default/plugin", file)
+		if err := os.Rename(path, path+".old"); err != nil {
+			t.Fatal(err)
+		}
+		run()
+		if _, err := os.Stat(path); err != nil {
+			t.Fatal(err)
+		}
+		if out := run(); !strings.Contains(out, "no work to do") {
+			t.Errorf("unchanged build after restoring %s: %s", file, out)
+		}
+	}
+}
