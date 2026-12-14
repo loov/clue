@@ -114,3 +114,28 @@ func TestInstallConflictingHeaders(t *testing.T) {
 		t.Fatalf("shared header: %v, %v", result, err)
 	}
 }
+
+func TestInstallAliasedDestinations(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.MkdirAll("stage/include/b", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("b", "stage/include/a"); err != nil {
+		t.Skip(err)
+	}
+	for _, dir := range []string{"a", "b"} {
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "api.h"), []byte(dir), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := &config.Config{Targets: map[string]config.Target{"api": {Name: "api", Type: "interface_library", Headers: []string{"a/api.h", "b/api.h"}, Public: config.Usage{Includes: []string{"."}}}}}
+	if _, err := Install(InstallOptions{Config: cfg, Prefix: "stage"}); err == nil {
+		t.Error("allowed conflicting destinations")
+	}
+	if _, err := os.Stat("stage/include/b/api.h"); !os.IsNotExist(err) {
+		t.Fatal("installed before checking all paths")
+	}
+}

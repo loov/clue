@@ -188,7 +188,7 @@ func HostOutput(cfg *config.Config, target config.Target, variant string) (strin
 // CheckOutputs rejects selected targets that would overwrite one another.
 // A nil selection includes all targets.
 func CheckOutputs(cfg *config.Config, selected map[string]bool, buildDir, variant string, platform toolchain.Platform) error {
-	owners := make(OutputOwners)
+	var owners OutputOwners
 	for _, name := range slices.Sorted(maps.Keys(cfg.Targets)) {
 		if selected != nil && !selected[name] {
 			continue
@@ -210,13 +210,26 @@ func CheckOutputs(cfg *config.Config, selected map[string]bool, buildDir, varian
 			paths = []string{output}
 			switch target.Type {
 			case "bundle":
-				paths = append(paths, BundleLayout(target, buildDir, variant, platform).Dir)
+				bundle := BundleLayout(target, buildDir, variant, platform)
+				if bundle.InfoPlist != "" {
+					if prior, err := owners.claimTree(bundle.Dir, name); err != nil {
+						return err
+					} else if prior != "" && prior != name {
+						return fmt.Errorf("bundle %q replaces %q containing output of %q", name, bundle.Dir, prior)
+					}
+				} else {
+					paths = append(paths, bundle.Dir)
+				}
 			case "shared_library":
 				paths = SharedLibraryOptions{Output: output}.Outputs(platform)
 			}
 		}
 		for _, path := range paths {
-			if prior, ok := owners.Claim(path, name); ok && prior != name {
+			prior, err := owners.Claim(path, name)
+			if err != nil {
+				return err
+			}
+			if prior != "" && prior != name {
 				return fmt.Errorf("targets %q and %q both produce %q", prior, name, path)
 			}
 		}

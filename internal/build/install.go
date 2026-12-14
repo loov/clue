@@ -44,7 +44,7 @@ func Install(opts InstallOptions) (*InstallResult, error) {
 	}
 	result := &InstallResult{Root: root}
 	// Check the whole installation before overwriting any existing files.
-	owners := make(plan.OutputOwners)
+	var owners plan.OutputOwners
 	var sources []string
 	for _, name := range targets {
 		target := opts.Config.Targets[name]
@@ -55,7 +55,11 @@ func Install(opts InstallOptions) (*InstallResult, error) {
 		}
 		for _, file := range files {
 			source, destination := filepath.Clean(file[0]), file[1]
-			if previous, ok := owners.Claim(destination, source); ok {
+			previous, err := owners.Claim(destination, source)
+			if err != nil {
+				return nil, err
+			}
+			if previous != "" {
 				if previous != source {
 					return nil, fmt.Errorf("cannot install both %q and %q to %q", previous, source, destination)
 				}

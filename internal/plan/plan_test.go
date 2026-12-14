@@ -150,3 +150,29 @@ func TestCheckOutputsCollisions(t *testing.T) {
 		t.Fatal("accepted custom output overwriting executable")
 	}
 }
+
+func TestCheckOutputsResolvesAlias(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.Symlink(filepath.Join("out", "debug", "bin"), "alias"); err != nil {
+		t.Skip(err)
+	}
+	cfg := &config.Config{Targets: map[string]config.Target{
+		"check":   {Name: "check", Type: "executable"},
+		"replace": {Name: "replace", Type: "custom", Outputs: []string{"alias/check"}},
+	}}
+	if err := CheckOutputs(cfg, nil, "out", "debug", toolchain.Platform{OS: "linux"}); err == nil {
+		t.Fatal("accepted a custom output through a symlink to a future directory")
+	}
+}
+
+func TestCheckOutputsOwnsBundleTree(t *testing.T) {
+	for _, name := range []string{"before", "later"} {
+		cfg := &config.Config{Targets: map[string]config.Target{
+			"fx": {Name: "fx", Type: "bundle", Bundle: config.BundleSettings{Extension: "clap", Dir: "dist"}},
+			name: {Name: name, Type: "custom", Outputs: []string{"dist/fx.clap/Contents/extra.txt"}},
+		}}
+		if err := CheckOutputs(cfg, nil, "out", "debug", toolchain.Platform{OS: "darwin"}); err == nil {
+			t.Errorf("%s: allowed a file inside a replaced directory", name)
+		}
+	}
+}
