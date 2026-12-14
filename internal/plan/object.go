@@ -4,10 +4,12 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"path/filepath"
+	"strings"
 )
 
-// ObjectNames returns stable object names, adding a source-path hash only when
-// multiple sources have the same base name.
+// ObjectNames keeps the short name for unique lowercase basenames. Hash
+// mixed-case names even when used alone: a later build may use main.c
+// instead of Main.c on a case-insensitive filesystem.
 func ObjectNames(sources []string) map[string]string {
 	counts := make(map[string]int, len(sources))
 	for _, source := range sources {
@@ -17,7 +19,7 @@ func ObjectNames(sources []string) map[string]string {
 	names := make(map[string]string, len(sources))
 	for _, source := range sources {
 		base := filepath.Base(source)
-		if counts[base] == 1 {
+		if counts[base] == 1 && base == strings.ToLower(base) {
 			names[source] = base + ".o"
 			continue
 		}

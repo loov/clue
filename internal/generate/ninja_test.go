@@ -1073,7 +1073,7 @@ func TestNinja_UsesLanguageSpecificCompilers(t *testing.T) {
 	if !strings.Contains(content, "build .build/debug/myapp/obj/util.c.o: cc util.c") {
 		t.Errorf("C file should use cc rule, got:\n%s", content)
 	}
-	if !strings.Contains(content, "build .build/debug/myapp/obj/startup.S.o: cc startup.S") {
+	if !strings.Contains(content, ": cc startup.S") {
 		t.Errorf("assembly file should use cc rule, got:\n%s", content)
 	}
 }

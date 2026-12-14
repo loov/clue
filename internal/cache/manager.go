@@ -253,7 +253,7 @@ func (cm *Manager) Hash(path string) (string, error) {
 }
 
 // manifestVersion identifies the manifest layout; other versions are ignored.
-const manifestVersion = 4
+const manifestVersion = 5
 
 // manifestFile is the manifest on disk. Every file path appears once, in
 // Files, with the content hash last computed for it and the size and
