@@ -181,21 +181,19 @@ func runBuild(ctx context.Context, dir, variant, target string, verbosity build.
 }
 
 func runClean(dir, variant, target string, all bool, verbosity build.Verbosity) int {
-	buildDir := ".build"
 	platform, err := parseTargetPlatform(target)
 	if err != nil {
 		printError(err)
 		return 1
 	}
 	cfg, configErr := config.NewLoader().LoadForTarget(dir, platform)
-	if configErr == nil {
-		buildDir = cfg.BuildDir
-	} else if _, err := os.Stat(filepath.Join(dir, "clue.cue")); os.IsNotExist(err) {
+	if configErr != nil {
+		if _, err := os.Stat(filepath.Join(dir, "clue.cue")); !os.IsNotExist(err) {
+			printError(configErr)
+			return 1
+		}
 		// Discovery has no variants and cleaning needs no compiler.
-		cfg = &config.Config{}
-	} else {
-		printError(configErr)
-		return 1
+		cfg = &config.Config{BuildDir: config.TargetBuildDir(".build", platform)}
 	}
 	if !all {
 		variant = config.SelectConfigVariant(cfg, variant)
@@ -203,7 +201,7 @@ func runClean(dir, variant, target string, all bool, verbosity build.Verbosity) 
 
 	// Execute clean
 	result, err := build.Clean(build.CleanOptions{
-		BuildDir: buildDir,
+		BuildDir: cfg.BuildDir,
 		Variant:  variant,
 		All:      all,
 	})

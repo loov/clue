@@ -29,6 +29,16 @@ func (r *CleanResult) String() string {
 
 const buildMarker = ".clue-build"
 
+// PrepareBuildTree marks the root before a cross build populates it.
+func PrepareBuildTree(root, dir string) error {
+	if root != "" && root != dir {
+		if err := PrepareBuildDir(root); err != nil {
+			return err
+		}
+	}
+	return PrepareBuildDir(dir)
+}
+
 // PrepareBuildDir records ownership only when starting with an empty directory.
 // An existing source tree must never become removable just by building in it.
 func PrepareBuildDir(dir string) error {

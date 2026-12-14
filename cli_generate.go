@@ -72,7 +72,7 @@ func runGenerate(ctx context.Context, dir, out, variant, target, subCmd string) 
 		}
 	}
 
-	if err := build.PrepareBuildDir(cfg.BuildDir); err != nil {
+	if err := build.PrepareBuildTree(cfg.BuildRoot, cfg.BuildDir); err != nil {
 		printError(err)
 		return 1
 	}

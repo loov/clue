@@ -145,7 +145,8 @@ func discover(dir string, targetPlatform toolchain.Platform) (*config.Config, er
 
 	return &config.Config{
 		Name:         filepath.Base(root),
-		BuildDir:     ".build",
+		BuildRoot:    ".build",
+		BuildDir:     config.TargetBuildDir(".build", targetPlatform),
 		Toolchain:    config.Toolchain{Compiler: compiler},
 		Targets:      targets,
 		Variants:     make(map[string]config.Variant),

@@ -9,6 +9,7 @@ import (
 
 	"github.com/loov/clue/internal/config"
 	"github.com/loov/clue/internal/testclue"
+	"github.com/loov/clue/internal/toolchain"
 )
 
 func TestRunCLI_CanceledContextReturnsSignalExitCode(t *testing.T) {
@@ -106,5 +107,45 @@ b:{type:"executable",fileName:"check",sources:["main.c"],test:{}}
 		if runCLI(t.Context(), []string{command}, "test") == 0 {
 			t.Errorf("%s accepted duplicate outputs", command)
 		}
+	}
+}
+
+func TestCrossBuildClean(t *testing.T) {
+	testclue.SkipIfNoClang(t)
+	t.Chdir(t.TempDir())
+	t.Setenv(config.VariantEnvVar, "")
+	cross := "linux-arm64"
+	if toolchain.HostPlatform().String() == cross {
+		cross = "linux-amd64"
+	}
+	for path, body := range map[string]string{
+		"clue.cue": "name:\"demo\"\ntargets: app:{type:\"executable\",sources:[\"main.c\"]}",
+		"main.c":   "int main(void){return 0;}",
+	} {
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, args := range [][]string{{"--target", cross, "generate", "ninja"}, {"build"}, {"clean"}} {
+		if code := runCLI(t.Context(), args, "test"); code != 0 {
+			t.Fatalf("%v returned %d", args, code)
+		}
+	}
+	if err := os.Rename("clue.cue", "saved"); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{".build", filepath.Join(".build", cross)} {
+		if err := os.MkdirAll(filepath.Join(dir, config.UnnamedVariant), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if code := runCLI(t.Context(), []string{"--target", cross, "clean"}, "test"); code != 0 {
+		t.Fatal(code)
+	}
+	if _, err := os.Stat(filepath.Join(".build", config.UnnamedVariant)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(".build", cross, config.UnnamedVariant)); !os.IsNotExist(err) {
+		t.Fatal("cross directory still present")
 	}
 }

@@ -102,12 +102,24 @@ func TestLoadOrDiscoverSelectsAnAvailableCompiler(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	wantNames := []string{"clang", "gcc", "msvc"}
 	if platform.OS == "windows" {
 		wantNames = []string{"msvc", "clang", "gcc"}
 	}
 	if cfg.Toolchain.Compiler != "gcc" || !gotRequiresCXX || !slices.Equal(gotNames, wantNames) {
 		t.Fatalf("compiler = %q, candidates = %v, requires C++ = %t", cfg.Toolchain.Compiler, gotNames, gotRequiresCXX)
+	}
+	cross := toolchain.Platform{OS: "linux", Arch: "arm64"}
+	if !cross.IsCrossCompile() {
+		cross.Arch = "amd64"
+	}
+	other, err := LoadOrDiscoverForTarget(dir, cross)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if other.BuildDir != filepath.Join(cfg.BuildDir, cross.String()) || other.BuildRoot != cfg.BuildDir {
+		t.Fatalf("cross build in %q under %q", other.BuildDir, other.BuildRoot)
 	}
 }
 

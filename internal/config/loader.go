@@ -41,6 +41,14 @@ func (l *Loader) Load(dir string) (*Config, error) {
 	return l.LoadForTarget(dir, toolchain.HostPlatform())
 }
 
+// TargetBuildDir keeps a cross build's artifacts separate from the host's.
+func TargetBuildDir(root string, target toolchain.Platform) string {
+	if target.IsCrossCompile() {
+		return filepath.Join(root, target.String())
+	}
+	return root
+}
+
 // LoadForTarget reads configuration with target platform values available as
 // _target, the absolute project directory as _project.dir and the variables
 // declared under env as _env.
@@ -74,10 +82,8 @@ func (l *Loader) LoadForTarget(dir string, target toolchain.Platform) (*Config, 
 	}
 	cfg.Files = append(files, cfg.Files...)
 	cfg.BuildRoot = cfg.BuildDir
-	// A cross build has its own build directory, so it does not replace the
-	// host build's outputs or share its compile cache.
+	cfg.BuildDir = TargetBuildDir(cfg.BuildRoot, target)
 	if target.IsCrossCompile() {
-		cfg.BuildDir = filepath.Join(cfg.BuildDir, target.String())
 		for _, configured := range cfg.Targets {
 			if configured.Host {
 				if cfg.Host, err = l.LoadForTarget(dir, toolchain.HostPlatform()); err != nil {
