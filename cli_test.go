@@ -392,8 +392,8 @@ func TestCLI_CaseDistinctTargets(t *testing.T) {
 		"clue.cue": `name: "case"
 toolchain: compiler: "clang"
 targets: {
-	app: {type:"executable", fileName:"first", sources:["a/main.c"]}
-	App: {type:"executable", fileName:"second", sources:["b/main.c"]}
+	app: {type:"executable", fileName:"first.exe", sources:["a/main.c"]}
+	App: {type:"executable", fileName:"second.exe", sources:["b/main.c"]}
 }`,
 		"a/main.c": "int main(void) { return 11; }\n",
 		"b/main.c": "int main(void) { return 22; }\n",
