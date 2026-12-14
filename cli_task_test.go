@@ -6,11 +6,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/loov/clue/internal/config"
 	"github.com/loov/clue/internal/plan"
 	"github.com/loov/clue/internal/toolchain"
 )
 
 func TestCLI_RunTaskBuildsOutputsAndPassesArguments(t *testing.T) {
+	t.Setenv(config.VariantEnvVar, "")
 	dir := t.TempDir()
 	files := map[string]string{
 		"clue.cue": `name: "tasks"
@@ -62,7 +64,7 @@ int main(int argc, char** argv) {
 	if _, stderr, code := runClue(t, dir, "--quiet", "build"); code != 0 {
 		t.Fatalf("clue build = %d\nstderr: %s", code, stderr)
 	}
-	tool := filepath.Join(dir, ".build", "debug", "bin", plan.ExecutableName("tool", toolchain.HostPlatform()))
+	tool := filepath.Join(dir, ".build", config.UnnamedVariant, "bin", plan.ExecutableName("tool", toolchain.HostPlatform()))
 	if _, err := os.Stat(tool); err == nil {
 		t.Fatal("clue build built the optional tool")
 	}

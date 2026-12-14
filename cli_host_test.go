@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/loov/clue/internal/config"
 	"github.com/loov/clue/internal/toolchain"
 )
 
@@ -23,6 +24,7 @@ func TestCLI_HostTargetsOfCrossBuild(t *testing.T) {
 	if toolchain.HostPlatform().String() == cross {
 		cross = "linux-amd64"
 	}
+	t.Setenv(config.VariantEnvVar, "")
 	dir := t.TempDir()
 	files := map[string]string{
 		"clue.cue": `name: "host"
@@ -57,13 +59,13 @@ int main(int argc, char** argv) {
 	if _, stderr, code := runClue(t, dir, "--quiet", "--target", cross, "build", "app"); code != 0 {
 		t.Fatalf("cross build = %d\nstderr: %s", code, stderr)
 	}
-	if _, err := os.Stat(filepath.Join(dir, ".build", cross, "debug", "lib", "libhelper.a")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dir, ".build", cross, config.UnnamedVariant, "lib", "libhelper.a")); !os.IsNotExist(err) {
 		t.Fatalf("host-only helper was cross-compiled: %v", err)
 	}
 	// gen is built for the host, app for the target.
 	for _, path := range []string{
-		filepath.Join(".build", "debug", "bin", "gen"),
-		filepath.Join(".build", cross, "debug", "bin", "app"),
+		filepath.Join(".build", config.UnnamedVariant, "bin", "gen"),
+		filepath.Join(".build", cross, config.UnnamedVariant, "bin", "app"),
 	} {
 		if _, err := os.Stat(filepath.Join(dir, path)); err != nil {
 			t.Fatal(err)

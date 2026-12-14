@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -186,20 +187,12 @@ func runClean(dir, variant, target string, all bool, verbosity build.Verbosity) 
 	cfg, configErr := config.NewLoader().LoadForTarget(dir, platform)
 	if configErr == nil {
 		buildDir = cfg.BuildDir
+	} else if _, err := os.Stat(filepath.Join(dir, "clue.cue")); os.IsNotExist(err) {
+		// Discovery has no variants and cleaning needs no compiler.
+		cfg = &config.Config{}
 	}
-
-	// If not cleaning all, need to determine variant
 	if !all {
-		// If variant not specified, use default from selector
-		if variant == "" {
-			// Load config to get default variant behavior
-			if configErr != nil {
-				// If can't load config, default to "debug"
-				variant = "debug"
-			} else {
-				variant = config.SelectConfigVariant(cfg, "")
-			}
-		}
+		variant = config.SelectConfigVariant(cfg, variant)
 	}
 
 	// Execute clean

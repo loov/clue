@@ -87,7 +87,7 @@ func ApplyVariant(cfg *Config, variantName string) (*Config, error) {
 	}
 
 	// Look up the variant definition
-	variantPath := cue.ParsePath(fmt.Sprintf("variants.%s", variantName))
+	variantPath := cue.MakePath(cue.Str("variants"), cue.Str(variantName))
 	variantVal := cfg.Raw.LookupPath(variantPath)
 
 	if !variantVal.Exists() {

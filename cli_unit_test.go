@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/loov/clue/internal/config"
+	"github.com/loov/clue/internal/testclue"
 )
 
 func TestRunCLI_CanceledContextReturnsSignalExitCode(t *testing.T) {
@@ -52,5 +53,37 @@ targets: app: {
 	}
 	if platform.String() != "windows-amd64" || !slices.Contains(cfg.Targets["app"].Defines, "WINDOWS_BUILD") {
 		t.Fatalf("platform=%s defines=%v", platform, cfg.Targets["app"].Defines)
+	}
+}
+
+func TestRunConfiguredTestUsesFileName(t *testing.T) {
+	testclue.SkipIfNoClang(t)
+	t.Chdir(t.TempDir())
+	src := `name: "test"
+variants: "debug-fast": {defines: ["FAST"]}
+targets: check: {type: "executable", fileName: "custom.exe", sources: ["main.c"], test: {}}`
+	if err := os.WriteFile("clue.cue", []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("main.c", []byte("int main(void) { return !FAST; }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code := runCLI(t.Context(), []string{"-variant", "debug-fast", "test"}, "test"); code != 0 {
+		t.Fatalf("test exit code = %d", code)
+	}
+}
+
+func TestCleanDiscoveredVariant(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv(config.VariantEnvVar, "")
+	dir := filepath.Join(".build", config.UnnamedVariant)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if code := runCLI(t.Context(), []string{"clean"}, "test"); code != 0 {
+		t.Fatalf("clean exit code = %d", code)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("expected %s to be removed, got %v", dir, err)
 	}
 }

@@ -54,7 +54,7 @@ func runTests(ctx context.Context, dir, variant, target string, verbosity build.
 	cases := make([]build.TestCase, 0, len(targets))
 	for _, name := range targets {
 		configured := cfg.Targets[name].Test
-		executable := filepath.Join(cfg.BuildDir, selectedVariant, "bin", plan.ExecutableName(name, platform))
+		executable := plan.TargetOutput(cfg.Targets[name], cfg.BuildDir, selectedVariant, platform)
 		var emulator []string
 		if output, ok := plan.HostOutput(cfg, cfg.Targets[name], selectedVariant); ok {
 			executable = output
