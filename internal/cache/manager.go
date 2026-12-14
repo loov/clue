@@ -8,7 +8,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -606,17 +605,6 @@ func (cm *Manager) StoreResult(
 	return nil
 }
 
-// Preprocessing joins continued lines before treating comments as whitespace.
-const directiveSpace = `(?:[ \t\f\v]|/\*(?s:.*?)\*/)*`
-
-var includePattern = regexp.MustCompile(`(?m)(^` + directiveSpace + `#` + directiveSpace + `include|__has_include` + directiveSpace + `\()` + directiveSpace + `([<"])([^>"\r\n]+)[>"]`)
-
-type includeDirective struct {
-	probe  bool
-	quoted bool
-	name   string
-}
-
 func (cm *Manager) literalIncludes(file string) []includeDirective {
 	cm.hashMu.Lock()
 	found, ok := cm.includes[file]
@@ -624,18 +612,7 @@ func (cm *Manager) literalIncludes(file string) []includeDirective {
 	if ok {
 		return found
 	}
-	content, err := os.ReadFile(file)
-	if err == nil {
-		text := strings.ReplaceAll(string(content), "\\\r\n", "")
-		text = strings.ReplaceAll(text, "\\\n", "")
-		for _, match := range includePattern.FindAllStringSubmatch(text, -1) {
-			found = append(found, includeDirective{
-				probe:  strings.HasPrefix(match[1], "__has_include"),
-				quoted: match[2] == `"`,
-				name:   match[3],
-			})
-		}
-	}
+	found = literalIncludes(file)
 	cm.hashMu.Lock()
 	cm.includes[file] = found
 	cm.hashMu.Unlock()
@@ -655,15 +632,7 @@ func (cm *Manager) conditionalIncludeStates(files []string, paths IncludePaths, 
 	states := make(map[string]bool)
 	for _, file := range files {
 		for _, use := range cm.literalIncludes(file) {
-			dirs := roots
-			if use.probe {
-				dirs = searchDirs
-			}
-			if use.quoted {
-				dirs = slices.Concat([]string{filepath.Dir(file)}, paths.Quote, dirs)
-			}
-			for _, dir := range dirs {
-				candidate := filepath.Clean(filepath.Join(dir, use.name))
+			for _, candidate := range use.candidates(cm.abs(file), paths, searchDirs) {
 				// A directory or an unrelated file in a quote-only search
 				// path need not be the header the compiler selected.
 				if !use.probe && included[candidate] {

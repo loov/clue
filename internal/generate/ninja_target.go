@@ -147,7 +147,7 @@ func generateTargetBuilds(file *ninja.File, opts NinjaOptions, variant string, v
 			arguments = append(arguments, "-MD", "-MF", ninjaOutput+".d", "-MQ", ninjaOutput)
 		}
 		statement := ninja.Build{
-			Rule: "header_unit", Out: []string{ninjaOutput}, InImplicit: append(headerInputs, opts.includeInputs(arguments)...),
+			Rule: "header_unit", Out: []string{ninjaOutput}, InImplicit: append(headerInputs, opts.includeInputs(unit.Path, arguments)...),
 			InOrderOnly: append(append([]string(nil), externalDependencies...), buildDependencies...),
 			Vars:        ninja.Vars{{Key: "huflags", Val: ninjaResponseArguments(tc, arguments)}},
 		}
@@ -191,7 +191,7 @@ func generateTargetBuilds(file *ninja.File, opts NinjaOptions, variant string, v
 		statement := ninja.Build{
 			Rule:        rule,
 			In:          []string{srcPath},
-			InImplicit:  append(ninjaPaths(modules.Inputs(source)), opts.includeInputs(invocation.Arguments)...),
+			InImplicit:  append(ninjaPaths(modules.Inputs(source)), opts.includeInputs(source, invocation.Arguments)...),
 			InOrderOnly: append(append([]string(nil), externalDependencies...), buildDependencies...),
 			Out:         []string{objPath},
 			Vars:        ninja.Vars{{Key: "object", Val: objPath}, {Key: "args", Val: ninjaResponseArguments(tc, invocation.Arguments)}},

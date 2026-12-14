@@ -30,7 +30,7 @@ func linkFingerprint(hashes *cache.Manager, tc toolchain.Toolchain, tool string,
 		Environment []string                   `json:"environment,omitzero"`
 		Options     any                        `json:"options"`
 		Inputs      []linkInput                `json:"inputs"`
-	}{toolID, toolchainCacheKey(tc), toolchainCacheEnvironment(tc), options, files})
+	}{toolID, toolchainCacheKey(tc), toolchain.CompilerEnvironment(tc), options, files})
 }
 
 // A stamp belongs to a successful build of these exact files. Another

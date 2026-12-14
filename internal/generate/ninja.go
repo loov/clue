@@ -31,36 +31,32 @@ type NinjaOptions struct {
 	Clue       string             // clue executable the build calls (default: this one)
 	// Regenerate are the clue arguments that write OutputPath again; when
 	// set, ninja reruns them once a file the configuration uses changes.
-	Regenerate []string
-	searchDirs map[string]string // include root to nearest existing directory
-	generated  map[string]bool   // extra outputs of the regeneration rule, shared across variants
+	Regenerate  []string
+	environment []string
+	regenInputs map[string]bool // files and directories affecting include resolution
+	generated   map[string]bool // extra outputs of the regeneration rule, shared across variants
 }
 
 // Depfiles only name the headers the compiler found. Adding a file in
 // an earlier include directory can change that choice.
-func (opts NinjaOptions) includeInputs(args []string) []string {
-	paths := cache.CompilerIncludePaths(args, nil)
-	var dirs []string
-	for _, root := range slices.Concat(paths.Quote, paths.Common) {
-		dir, known := opts.searchDirs[root]
-		if !known {
-			dir = filepath.Clean(root)
-			for {
-				if info, err := os.Stat(dir); err == nil && info.IsDir() {
-					break
-				}
-				parent := filepath.Dir(dir)
-				if parent == dir || len(opts.Regenerate) == 0 {
-					dir = ""
-					break
-				}
-				dir = parent
-			}
-			if opts.searchDirs != nil {
-				opts.searchDirs[root] = dir
-			}
+func (opts NinjaOptions) includeInputs(source string, args []string) []string {
+	paths := cache.CompilerIncludePaths(args, opts.environment)
+	files, roots := paths.SearchInputs(source)
+	if opts.regenInputs != nil {
+		for _, file := range files {
+			opts.regenInputs[file] = true
 		}
-		if dir != "" && !slices.Contains(dirs, NinjaPath(dir)) {
+	}
+	var dirs []string
+	for _, root := range slices.Concat(paths.Quote, paths.Common, roots) {
+		dir, _, err := cache.IncludeDirectory(root)
+		if err != nil || (dir != filepath.Clean(root) && len(opts.Regenerate) == 0) {
+			continue
+		}
+		if opts.regenInputs != nil {
+			opts.regenInputs[dir] = true
+		}
+		if !slices.Contains(dirs, NinjaPath(dir)) {
 			dirs = append(dirs, NinjaPath(dir))
 		}
 	}
@@ -152,15 +148,16 @@ func WriteNinjaTo(ctx context.Context, w io.Writer, opts NinjaOptions) error {
 	}
 
 	// Discover toolchain
-	toolchain, err := configuredToolchain(opts.Config.Toolchain, opts.Toolchain, opts.Platform)
+	tc, err := configuredToolchain(opts.Config.Toolchain, opts.Toolchain, opts.Platform)
 	if err != nil {
 		return err
 	}
-	if err := plan.ResolveStdModules(ctx, toolchain, opts.Config); err != nil {
+	if err := plan.ResolveStdModules(ctx, tc, opts.Config); err != nil {
 		return err
 	}
 
-	opts.searchDirs = make(map[string]string)
+	opts.environment = toolchain.CompilerEnvironment(tc)
+	opts.regenInputs = make(map[string]bool)
 	file := ninja.File{}
 
 	// Header comment
@@ -169,13 +166,13 @@ func WriteNinjaTo(ctx context.Context, w io.Writer, opts NinjaOptions) error {
 	// Variables
 	file = append(file, ninja.Comment{Lines: []string{"Build configuration"}})
 	file = append(file, ninja.Var{Key: "builddir", Val: ninja.Escape(NinjaPath(opts.BuildDir))})
-	file = append(file, ninja.Var{Key: "cc", Val: ninjaToolCommand(toolchain, toolchain.CC())})
-	file = append(file, ninja.Var{Key: "cxx", Val: ninjaToolCommand(toolchain, toolchain.CXX())})
-	file = append(file, ninja.Var{Key: "ar", Val: ninjaToolCommand(toolchain, toolchain.AR())})
+	file = append(file, ninja.Var{Key: "cc", Val: ninjaToolCommand(tc, tc.CC())})
+	file = append(file, ninja.Var{Key: "cxx", Val: ninjaToolCommand(tc, tc.CXX())})
+	file = append(file, ninja.Var{Key: "ar", Val: ninjaToolCommand(tc, tc.AR())})
 	// Compiles run through the launcher, links don't.
 	if launcher := opts.Config.Toolchain.Launcher; len(launcher) > 0 {
-		file = append(file, ninja.Var{Key: "cc_compile", Val: ninjaToolCommandArgs(toolchain, launcher[0], append(slices.Clone(launcher[1:]), toolchain.CC()))})
-		file = append(file, ninja.Var{Key: "cxx_compile", Val: ninjaToolCommandArgs(toolchain, launcher[0], append(slices.Clone(launcher[1:]), toolchain.CXX()))})
+		file = append(file, ninja.Var{Key: "cc_compile", Val: ninjaToolCommandArgs(tc, launcher[0], append(slices.Clone(launcher[1:]), tc.CC()))})
+		file = append(file, ninja.Var{Key: "cxx_compile", Val: ninjaToolCommandArgs(tc, launcher[0], append(slices.Clone(launcher[1:]), tc.CXX()))})
 	}
 	if opts.Clue == "" {
 		opts.Clue = "clue"
@@ -184,14 +181,14 @@ func WriteNinjaTo(ctx context.Context, w io.Writer, opts NinjaOptions) error {
 		}
 	}
 	file = append(file, ninja.Var{Key: "clue", Val: ninjaShellCommand([]string{opts.Clue})})
-	if toolchain.Name() == "msvc" {
-		linker := plan.Link(toolchain, opts.Platform, plan.LinkOptions{}).Tool
-		file = append(file, ninja.Var{Key: "link", Val: ninjaToolCommand(toolchain, linker)})
+	if tc.Name() == "msvc" {
+		linker := plan.Link(tc, opts.Platform, plan.LinkOptions{}).Tool
+		file = append(file, ninja.Var{Key: "link", Val: ninjaToolCommand(tc, linker)})
 	}
 
 	// Rules
 	file = append(file, ninja.Comment{Lines: []string{"Compilation rules"}})
-	addNinjaRules(&file, toolchain.Name() == "msvc", len(opts.Config.Toolchain.Launcher) > 0)
+	addNinjaRules(&file, tc.Name() == "msvc", len(opts.Config.Toolchain.Launcher) > 0)
 	file = append(file, ninja.Pool{Name: "fetch", Depth: 1})
 	file = append(file, ninja.Build{Rule: "phony", Out: []string{"force_external"}})
 	if len(opts.Regenerate) > 0 {
@@ -210,7 +207,7 @@ func WriteNinjaTo(ctx context.Context, w io.Writer, opts NinjaOptions) error {
 			return fmt.Errorf("variant %q not found", variant)
 		}
 		file = append(file, ninja.Comment{Lines: []string{"Variant: " + variant}})
-		outputs, err := generateVariantBuilds(ctx, &file, opts, variant, variantConfig, targetOrder, toolchain, variantIndex == 0)
+		outputs, err := generateVariantBuilds(ctx, &file, opts, variant, variantConfig, targetOrder, tc, variantIndex == 0)
 		if err != nil {
 			return err
 		}
@@ -260,7 +257,7 @@ func addRegeneration(file *ninja.File, opts NinjaOptions) {
 	for _, path := range slices.Concat(opts.Config.Files, opts.Config.GlobDirs) {
 		inputs = append(inputs, relative(path))
 	}
-	for _, dir := range opts.searchDirs {
+	for dir := range opts.regenInputs {
 		if dir != "" {
 			inputs = append(inputs, relative(dir))
 		}
@@ -277,17 +274,20 @@ func addRegeneration(file *ninja.File, opts NinjaOptions) {
 			inputs = append(inputs, relative(patch.Path))
 		}
 	}
-	// A custom command can own a whole include directory. It already
-	// has a producer and must not run just to regenerate the graph.
-	custom := make(map[string]bool)
+	// Scanned sources and directories can already have a producer.
+	// Never give those a second rule or run a build to regenerate itself.
+	produced := make(map[string]bool)
+	for path := range opts.generated {
+		produced[relative(path)] = true
+	}
 	for _, node := range *file {
-		if edge, ok := node.(ninja.Build); ok && edge.Rule == "custom" {
-			for _, out := range edge.Out {
-				custom[relative(out)] = true
+		if edge, ok := node.(ninja.Build); ok {
+			for _, out := range slices.Concat(edge.Out, edge.OutImplicit) {
+				produced[relative(out)] = true
 			}
 		}
 	}
-	inputs = slices.DeleteFunc(inputs, func(path string) bool { return custom[path] })
+	inputs = slices.DeleteFunc(inputs, func(path string) bool { return produced[path] })
 	slices.Sort(inputs)
 	inputs = slices.Compact(inputs)
 	// A removed configuration file must still allow regeneration of the old

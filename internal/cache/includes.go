@@ -3,6 +3,7 @@ package cache
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -64,4 +65,78 @@ func CompilerIncludePaths(args, environment []string) IncludePaths {
 		}
 	}
 	return IncludePaths{Quote: quote, Common: slices.Concat(user, system, after)}
+}
+
+// Preprocessing joins continued lines before treating comments as whitespace.
+const directiveSpace = `(?:[ \t\f\v]|/\*(?s:.*?)\*/)*`
+
+var includePattern = regexp.MustCompile(`(?m)(^` + directiveSpace + `#` + directiveSpace + `include|__has_include` + directiveSpace + `\()` + directiveSpace + `([<"])([^>"\r\n]+)[>"]`)
+
+type includeDirective struct {
+	probe  bool
+	quoted bool
+	name   string
+}
+
+func literalIncludes(file string) []includeDirective {
+	var found []includeDirective
+	content, err := os.ReadFile(file)
+	if err == nil {
+		text := strings.ReplaceAll(string(content), "\\\r\n", "")
+		text = strings.ReplaceAll(text, "\\\n", "")
+		for _, match := range includePattern.FindAllStringSubmatch(text, -1) {
+			found = append(found, includeDirective{
+				probe:  strings.HasPrefix(match[1], "__has_include"),
+				quoted: match[2] == `"`,
+				name:   match[3],
+			})
+		}
+	}
+	return found
+}
+
+func (use includeDirective) candidates(file string, paths IncludePaths, probeDirs []string) []string {
+	dirs := paths.Common
+	if use.probe {
+		dirs = probeDirs
+	}
+	if use.quoted {
+		dirs = slices.Concat([]string{filepath.Dir(file)}, paths.Quote, dirs)
+	}
+	if filepath.IsAbs(use.name) {
+		return []string{use.name}
+	}
+	candidates := make([]string, 0, len(dirs))
+	for _, dir := range dirs {
+		candidates = append(candidates, filepath.Join(dir, use.name))
+	}
+	return candidates
+}
+
+// SearchInputs follows literal includes and returns the files scanned and
+// directories where a new header could change the search result.
+func (paths IncludePaths) SearchInputs(source string) (files, dirs []string) {
+	seen := make(map[string]bool)
+	var visit func(string)
+	visit = func(file string) {
+		key, err := filepath.EvalSymlinks(file)
+		if err != nil || seen[key] {
+			return
+		}
+		seen[key] = true
+		files = append(files, file)
+		for _, use := range literalIncludes(file) {
+			for _, candidate := range use.candidates(file, paths, paths.Common) {
+				dirs = append(dirs, filepath.Dir(candidate))
+				if info, err := os.Stat(candidate); err == nil && info.Mode().IsRegular() {
+					if !use.probe {
+						visit(candidate)
+					}
+					break
+				}
+			}
+		}
+	}
+	visit(source)
+	return files, uniqueStrings(dirs)
 }

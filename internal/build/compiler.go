@@ -45,7 +45,7 @@ func (c *compiler) prepare(opts plan.CompileOptions) (pendingCompile, error) {
 	if err != nil {
 		return pendingCompile{}, err
 	}
-	environment := toolchainCacheEnvironment(c.toolchain)
+	environment := toolchain.CompilerEnvironment(c.toolchain)
 	return pendingCompile{
 		opts:     opts,
 		flags:    c.cacheInputs(opts, environment),

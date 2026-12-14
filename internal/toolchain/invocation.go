@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strings"
 )
 
 type commandWrappingToolchain interface {
@@ -80,4 +81,42 @@ func OutputEnv(ctx context.Context, tc Toolchain, workDir string, env []string, 
 		return "", fmt.Errorf("%s: %w", name, err)
 	}
 	return string(stdout), nil
+}
+
+var compilerEnvironmentKeys = []string{
+	"CL", "_CL_", "COMPILER_PATH", "CPATH", "CPLUS_INCLUDE_PATH", "C_INCLUDE_PATH",
+	"DEVELOPER_DIR", "GCC_EXEC_PREFIX", "INCLUDE", "LIB", "LIBPATH", "LIBRARY_PATH",
+	"MACOSX_DEPLOYMENT_TARGET", "OBJC_INCLUDE_PATH", "PATH", "SDKROOT", "SOURCE_DATE_EPOCH",
+	"VCToolsInstallDir", "VSLANG", "WindowsSdkDir", "WindowsSDKVersion",
+}
+
+// CompilerEnvironment returns the environment inputs to compilation and linking.
+func CompilerEnvironment(tc Toolchain) []string {
+	var environment map[string]string
+	if provider, ok := tc.(interface{ Environment() map[string]string }); ok {
+		environment = provider.Environment()
+	} else if _, containerized := tc.(interface{ HostTool() string }); containerized {
+		return nil
+	}
+
+	inputs := make([]string, 0, len(compilerEnvironmentKeys))
+	for _, key := range compilerEnvironmentKeys {
+		value, ok := lookupEnvironment(environment, key)
+		if environment == nil {
+			value, ok = os.LookupEnv(key)
+		}
+		if ok {
+			inputs = append(inputs, key+"="+value)
+		}
+	}
+	return inputs
+}
+
+func lookupEnvironment(environment map[string]string, key string) (string, bool) {
+	for candidate, value := range environment {
+		if strings.EqualFold(candidate, key) {
+			return value, true
+		}
+	}
+	return "", false
 }

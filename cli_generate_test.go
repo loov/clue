@@ -149,47 +149,65 @@ func TestNinjaTracksHeaderShadowing(t *testing.T) {
 			t.Skip(err)
 		}
 	}
-	dir := t.TempDir()
-	for _, name := range []string{"first", "second"} {
-		if err := os.Mkdir(filepath.Join(dir, name), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for name, body := range map[string]string{
-		"clue.cue": `name:"demo"
+	for _, env := range []bool{false, true} {
+		t.Run(fmt.Sprintf("CPATH=%t", env), func(t *testing.T) {
+			dir := t.TempDir()
+			includes := `["first","second"]`
+			if env {
+				includes = "[]"
+				t.Setenv("CPATH", strings.Join([]string{filepath.Join(dir, "first"), filepath.Join(dir, "second")}, string(os.PathListSeparator)))
+			}
+			for _, name := range []string{"first", "second"} {
+				if err := os.MkdirAll(filepath.Join(dir, name, "api"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for name, body := range map[string]string{
+				"clue.cue": `name:"demo"
 targets: {
  gen:{type:"custom", outputs:["second"], command:["mkdir","-p","second"]}
- app:{type:"executable",sources:["main.c"],includes:["first","second"],depends:["gen"]}
+ app:{type:"executable",sources:["main.c"],includes:` + includes + `,depends:["gen"]}
 }`,
-		"main.c":         "#include <value.h>\nint main(void){return VALUE;}",
-		"second/value.h": "#define VALUE 1\n",
-	} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, stderr, code := runClue(t, dir, "generate", "ninja"); code != 0 {
-		t.Fatal(stderr)
-	}
-	ninja := func() string {
-		t.Helper()
-		cmd := exec.CommandContext(t.Context(), "ninja")
-		cmd.Dir = dir
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("%v: %s", err, out)
-		}
-		return string(out)
-	}
-	ninja()
-	if err := os.WriteFile(filepath.Join(dir, "first", "value.h"), []byte("#define VALUE 0\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	out := ninja()
-	if err := exec.CommandContext(t.Context(), filepath.Join(dir, ".build", "ninja", "default", "bin", "app")).Run(); err != nil {
-		t.Fatalf("new header ignored: %v\n%s", err, out)
-	}
-	if out := ninja(); !strings.Contains(out, "no work to do") {
-		t.Errorf("unchanged build: %s", out)
+				"main.c":             "#include \"lookup.h\"\nint main(void){return VALUE;}",
+				"lookup.h":           "#include <api/value.h>\n",
+				"second/api/value.h": "#define VALUE 1\n",
+			} {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, stderr, code := runClue(t, dir, "generate", "ninja"); code != 0 {
+				t.Fatal(stderr)
+			}
+			ninja := func() string {
+				t.Helper()
+				cmd := exec.CommandContext(t.Context(), "ninja")
+				cmd.Dir = dir
+				out, err := cmd.CombinedOutput()
+				if err != nil {
+					t.Fatalf("%v: %s", err, out)
+				}
+				return string(out)
+			}
+			ninja()
+			if _, stderr, code := runClue(t, dir, "build"); code != 0 {
+				t.Fatal(stderr)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "first", "api", "value.h"), []byte("#define VALUE 0\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			out := ninja()
+			if _, stderr, code := runClue(t, dir, "build"); code != 0 {
+				t.Fatal(stderr)
+			}
+			for _, root := range []string{".build/ninja", ".build"} {
+				if err := exec.CommandContext(t.Context(), filepath.Join(dir, root, "default", "bin", "app")).Run(); err != nil {
+					t.Fatalf("%s ignored new header: %v\n%s", root, err, out)
+				}
+			}
+			if out := ninja(); !strings.Contains(out, "no work to do") {
+				t.Errorf("unchanged build: %s", out)
+			}
+		})
 	}
 }
