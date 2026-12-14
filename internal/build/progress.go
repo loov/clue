@@ -98,7 +98,7 @@ func (p *progress) Archiving(target string) {
 }
 
 // Complete reports successful build completion with cache statistics
-func (p *progress) Complete(artifact string, fileCount, cachedCount int, duration time.Duration) {
+func (p *progress) Complete(artifact string, sources, cachedCount int, duration time.Duration) {
 	if p.verbosity == VerbosityQuiet {
 		return
 	}
@@ -106,13 +106,13 @@ func (p *progress) Complete(artifact string, fileCount, cachedCount int, duratio
 	durationStr := duration.String()
 	p.mu.Lock()
 	if cachedCount > 0 {
-		_, _ = fmt.Fprintf(p.out, "%s %s (%d files, %d cached, %s)\n",
+		_, _ = fmt.Fprintf(p.out, "%s %s (%s, %d cached, %s)\n",
 			diagnostic.Help("Built:"),
-			artifact, fileCount, cachedCount, durationStr)
+			artifact, fileCount(int64(sources)), cachedCount, durationStr)
 	} else {
-		_, _ = fmt.Fprintf(p.out, "%s %s (%d files, %s)\n",
+		_, _ = fmt.Fprintf(p.out, "%s %s (%s, %s)\n",
 			diagnostic.Help("Built:"),
-			artifact, fileCount, durationStr)
+			artifact, fileCount(int64(sources)), durationStr)
 	}
 	p.mu.Unlock()
 }
@@ -132,6 +132,13 @@ func (p *progress) Skip(target, filename string, _ cache.RebuildReason) {
 	p.mu.Unlock()
 }
 
+func fileCount(n int64) string {
+	if n == 1 {
+		return "1 file"
+	}
+	return fmt.Sprintf("%d files", n)
+}
+
 // Summary prints a build summary showing built and cached counts
 func (p *progress) Summary() {
 	if p.verbosity == VerbosityQuiet {
@@ -141,11 +148,11 @@ func (p *progress) Summary() {
 	cached := p.cached.Load()
 	p.mu.Lock()
 	if built == 0 && cached > 0 {
-		_, _ = fmt.Fprintf(p.out, "Up to date\n")
+		_, _ = fmt.Fprintf(p.out, "%d cached\n", cached)
 	} else if cached > 0 {
-		_, _ = fmt.Fprintf(p.out, "Built %d files, %d cached\n", built, cached)
+		_, _ = fmt.Fprintf(p.out, "Built %s, %d cached\n", fileCount(built), cached)
 	} else if built > 0 {
-		_, _ = fmt.Fprintf(p.out, "Built %d files\n", built)
+		_, _ = fmt.Fprintf(p.out, "Built %s\n", fileCount(built))
 	}
 	p.mu.Unlock()
 }

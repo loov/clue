@@ -258,6 +258,9 @@ func (b *Builder) Build(ctx context.Context, opts Options) (result *Result, err 
 	}
 
 	// Print summary
+	if b.depBuilds.files != nil {
+		progress.built.Add(b.depBuilds.files.Load())
+	}
 	progress.Summary()
 
 	// Print profiling results if enabled
@@ -712,7 +715,7 @@ func (d *dependencyBuilds) waitAll() error {
 		return err
 	}
 	if d.verbosity >= VerbosityNormal && len(d.done) > 0 {
-		fmt.Printf("Dependencies built (%d files, %s)\n", d.files.Load(), time.Since(d.start).String())
+		fmt.Printf("Dependencies built (%s, %s)\n", fileCount(d.files.Load()), time.Since(d.start).String())
 	}
 	return nil
 }

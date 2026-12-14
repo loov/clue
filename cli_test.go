@@ -382,7 +382,35 @@ func TestCLI_PartialBuildReportsCompiledAndCachedFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, stderr, code := runClue(t, dir, "build")
-	if code != 0 || !strings.Contains(out, "Built 1 files, 1 cached") {
+	if code != 0 || !strings.Contains(out, "Built 1 file, 1 cached") {
 		t.Fatalf("incremental build = %d\n%s%s", code, out, stderr)
+	}
+}
+
+func TestCLI_DependencyCompilationInSummary(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "foo"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string]string{
+		"clue.cue": `name:"demo"
+dependencies:foo:{type:"vendored",path:"foo",build:{targetType:"static_library",sources:["lib.c"]}}
+targets:app:{type:"executable",sources:["main.c"],depends:["foo"]}`,
+		"main.c":    "int value(void); int main(void){return value();}",
+		"foo/lib.c": "int value(void){return 1;}",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, stderr, code := runClue(t, dir, "build"); code != 0 {
+		t.Fatal(stderr)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "foo", "lib.c"), []byte("int value(void){return 22;}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, stderr, code := runClue(t, dir, "build")
+	if code != 0 || strings.Contains(out, "Up to date") || !strings.Contains(out, "Built 1 file, 1 cached") {
+		t.Fatalf("dependency rebuild = %d\n%s%s", code, out, stderr)
 	}
 }

@@ -100,8 +100,12 @@ int add(int a, int b) {
 		t.Fatal(err)
 	}
 	time.Sleep(100 * time.Millisecond)
-	if _, err := depBuilder.BuildDep(t.Context(), dep, sourcePath, opts, nil); err != nil {
+	cached, err := depBuilder.BuildDep(t.Context(), dep, sourcePath, opts, nil)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if cached.SourceCount != 0 {
+		t.Errorf("cached dependency reported %d compilations", cached.SourceCount)
 	}
 	objectAfter, err := os.Stat(objectPath)
 	if err != nil {

@@ -317,7 +317,7 @@ func (db *depBuilder) BuildDep(ctx context.Context, dep deps.Dependency, sourceP
 		IncludePath: includePath,
 		Usage:       usage,
 		Depends:     cfg.Depends,
-		SourceCount: len(cfg.Sources),
+		SourceCount: len(toCompile),
 		Duration:    time.Since(start),
 		RequiresCXX: requiresCXX,
 	}, nil
