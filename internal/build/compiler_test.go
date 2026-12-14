@@ -79,12 +79,12 @@ func TestCompilerCacheInputsIncludeEnvironment(t *testing.T) {
 
 func TestCompilerIncludePaths(t *testing.T) {
 	args := []string{"-isystem", "sdk", "-Iapp", "-iquote", "local", "-I", "headers", "-idirafterlast"}
-	got := compilerIncludePaths(args, []string{"CPATH=extra", "C_INCLUDE_PATH=system"})
+	got := cache.CompilerIncludePaths(args, []string{"CPATH=extra", "C_INCLUDE_PATH=system"})
 	want := []string{"app", "headers", "extra", "sdk", "system", "last"}
 	if !slices.Equal(got.Quote, []string{"local"}) || !slices.Equal(got.Common, want) {
 		t.Fatalf("include order = %v, want %q", got, want)
 	}
-	if got := compilerIncludePaths([]string{"/Iapp", "/external:Ithird"}, []string{"INCLUDE=sdk"}); !slices.Equal(got.Common, []string{"app", "third", "sdk"}) {
+	if got := cache.CompilerIncludePaths([]string{"/Iapp", "/external:Ithird"}, []string{"INCLUDE=sdk"}); !slices.Equal(got.Common, []string{"app", "third", "sdk"}) {
 		t.Fatalf("MSVC include paths = %v", got)
 	}
 }

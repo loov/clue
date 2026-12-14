@@ -49,51 +49,9 @@ func (c *compiler) prepare(opts plan.CompileOptions) (pendingCompile, error) {
 	return pendingCompile{
 		opts:     opts,
 		flags:    c.cacheInputs(opts, environment),
-		includes: compilerIncludePaths(invocation.Arguments, environment),
+		includes: cache.CompilerIncludePaths(invocation.Arguments, environment),
 		tool:     toolIdentityPath(c.toolchain, invocation.Tool),
 	}, nil
-}
-
-// Read the actual arguments so per-source flags and dependency flags
-// contribute to header shadow checks too. User paths precede system paths.
-func compilerIncludePaths(args, environment []string) cache.IncludePaths {
-	var quote, user, system, after []string
-	for i := 0; i < len(args); i++ {
-		for _, flag := range []string{"-I", "-isystem", "-iquote", "-idirafter", "/I", "/external:I"} {
-			path, ok := strings.CutPrefix(args[i], flag)
-			if !ok {
-				continue
-			}
-			if path == "" && i+1 < len(args) {
-				i++
-				path = args[i]
-			}
-			if path == "" {
-				break
-			}
-			switch flag {
-			case "-iquote":
-				quote = append(quote, path)
-			case "-I", "/I":
-				user = append(user, path)
-			case "-idirafter":
-				after = append(after, path)
-			default:
-				system = append(system, path)
-			}
-			break
-		}
-	}
-	for _, entry := range environment {
-		key, value, _ := strings.Cut(entry, "=")
-		switch key {
-		case "CPATH":
-			user = append(user, filepath.SplitList(value)...)
-		case "INCLUDE", "C_INCLUDE_PATH", "CPLUS_INCLUDE_PATH", "OBJC_INCLUDE_PATH":
-			system = append(system, filepath.SplitList(value)...)
-		}
-	}
-	return cache.IncludePaths{Quote: quote, Common: slices.Concat(user, system, after)}
 }
 
 func (p *pendingCompile) needsRebuild(cm *cache.Manager, force bool) (bool, cache.RebuildReason, string) {

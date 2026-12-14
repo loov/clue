@@ -13,6 +13,7 @@ import (
 
 	"github.com/Duncaen/go-ninja"
 
+	"github.com/loov/clue/internal/cache"
 	"github.com/loov/clue/internal/config"
 	"github.com/loov/clue/internal/deps"
 	"github.com/loov/clue/internal/plan"
@@ -31,7 +32,39 @@ type NinjaOptions struct {
 	// Regenerate are the clue arguments that write OutputPath again; when
 	// set, ninja reruns them once a file the configuration uses changes.
 	Regenerate []string
-	generated  map[string]bool // extra outputs of the regeneration rule, shared across variants
+	searchDirs map[string]string // include root to nearest existing directory
+	generated  map[string]bool   // extra outputs of the regeneration rule, shared across variants
+}
+
+// Depfiles only name the headers the compiler found. Adding a file in
+// an earlier include directory can change that choice.
+func (opts NinjaOptions) includeInputs(args []string) []string {
+	paths := cache.CompilerIncludePaths(args, nil)
+	var dirs []string
+	for _, root := range slices.Concat(paths.Quote, paths.Common) {
+		dir, known := opts.searchDirs[root]
+		if !known {
+			dir = filepath.Clean(root)
+			for {
+				if info, err := os.Stat(dir); err == nil && info.IsDir() {
+					break
+				}
+				parent := filepath.Dir(dir)
+				if parent == dir || len(opts.Regenerate) == 0 {
+					dir = ""
+					break
+				}
+				dir = parent
+			}
+			if opts.searchDirs != nil {
+				opts.searchDirs[root] = dir
+			}
+		}
+		if dir != "" && !slices.Contains(dirs, NinjaPath(dir)) {
+			dirs = append(dirs, NinjaPath(dir))
+		}
+	}
+	return dirs
 }
 
 // Ninja creates a build.ninja file for the project
@@ -127,6 +160,7 @@ func WriteNinjaTo(ctx context.Context, w io.Writer, opts NinjaOptions) error {
 		return err
 	}
 
+	opts.searchDirs = make(map[string]string)
 	file := ninja.File{}
 
 	// Header comment
@@ -210,9 +244,8 @@ func WriteNinjaTo(ctx context.Context, w io.Writer, opts NinjaOptions) error {
 	return err
 }
 
-// addRegeneration makes the Ninja file depend on the files the configuration
-// was loaded from: its CUE files, dependency description files and patches.
-// Editing a patch, for one, changes the directory of the patched sources.
+// addRegeneration tracks configuration files, patches and directories
+// whose membership can change source lists or header resolution.
 func addRegeneration(file *ninja.File, opts NinjaOptions) {
 	relative := func(path string) string {
 		if absolute, err := filepath.Abs(path); err == nil {
@@ -227,6 +260,11 @@ func addRegeneration(file *ninja.File, opts NinjaOptions) {
 	for _, path := range slices.Concat(opts.Config.Files, opts.Config.GlobDirs) {
 		inputs = append(inputs, relative(path))
 	}
+	for _, dir := range opts.searchDirs {
+		if dir != "" {
+			inputs = append(inputs, relative(dir))
+		}
+	}
 	for _, name := range slices.Sorted(maps.Keys(opts.Config.Dependencies)) {
 		dependency := opts.Config.Dependencies[name]
 		if path := dependency.ConfigFile(); path != "" {
@@ -239,6 +277,17 @@ func addRegeneration(file *ninja.File, opts NinjaOptions) {
 			inputs = append(inputs, relative(patch.Path))
 		}
 	}
+	// A custom command can own a whole include directory. It already
+	// has a producer and must not run just to regenerate the graph.
+	custom := make(map[string]bool)
+	for _, node := range *file {
+		if edge, ok := node.(ninja.Build); ok && edge.Rule == "custom" {
+			for _, out := range edge.Out {
+				custom[relative(out)] = true
+			}
+		}
+	}
+	inputs = slices.DeleteFunc(inputs, func(path string) bool { return custom[path] })
 	slices.Sort(inputs)
 	inputs = slices.Compact(inputs)
 	// A removed configuration file must still allow regeneration of the old

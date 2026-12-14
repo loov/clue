@@ -139,3 +139,57 @@ targets: api:{type:"static_library",sources:["src/**/*.c"]}`)
 		t.Fatalf("old source still present: %s", got)
 	}
 }
+
+func TestNinjaTracksHeaderShadowing(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a native POSIX executable")
+	}
+	for _, tool := range []string{"ninja", "clang"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skip(err)
+		}
+	}
+	dir := t.TempDir()
+	for _, name := range []string{"first", "second"} {
+		if err := os.Mkdir(filepath.Join(dir, name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, body := range map[string]string{
+		"clue.cue": `name:"demo"
+targets: {
+ gen:{type:"custom", outputs:["second"], command:["mkdir","-p","second"]}
+ app:{type:"executable",sources:["main.c"],includes:["first","second"],depends:["gen"]}
+}`,
+		"main.c":         "#include <value.h>\nint main(void){return VALUE;}",
+		"second/value.h": "#define VALUE 1\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, stderr, code := runClue(t, dir, "generate", "ninja"); code != 0 {
+		t.Fatal(stderr)
+	}
+	ninja := func() string {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), "ninja")
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		return string(out)
+	}
+	ninja()
+	if err := os.WriteFile(filepath.Join(dir, "first", "value.h"), []byte("#define VALUE 0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out := ninja()
+	if err := exec.CommandContext(t.Context(), filepath.Join(dir, ".build", "ninja", "default", "bin", "app")).Run(); err != nil {
+		t.Fatalf("new header ignored: %v\n%s", err, out)
+	}
+	if out := ninja(); !strings.Contains(out, "no work to do") {
+		t.Errorf("unchanged build: %s", out)
+	}
+}
