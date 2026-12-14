@@ -518,7 +518,7 @@ func TestNinja_ExternalDependencyUsesClueBuilder(t *testing.T) {
 	}
 	cfg.Dependencies = map[string]deps.Dependency{
 		"custom": deps.NewVendoredDependency("custom", root, &deps.InlineConfig{
-			Type: "external_static", Libraries: []string{filepath.Join("build", "custom.a")},
+			Type: "external_static", Libraries: []string{filepath.Join("build", "custom.a"), "extra.a"},
 			Commands: [][]string{{"cmake", "--build", "build"}},
 		}),
 	}
@@ -533,7 +533,7 @@ func TestNinja_ExternalDependencyUsesClueBuilder(t *testing.T) {
 	}
 	content := output.String()
 	if !strings.Contains(content, "rule external_dep") ||
-		!strings.Contains(content, "build "+ninja.Escape(ninjaPathLocal(library))+": external_dep | force_external") ||
+		!strings.Contains(content, "build "+ninja.Escape(ninjaPathLocal(library))+" "+ninja.Escape(ninjaPathLocal(filepath.Join(root, "extra.a")))+": external_dep | force_external") ||
 		strings.Count(content, ": external_dep ") != 1 {
 		t.Fatalf("external dependency edge is invalid:\n%s", content)
 	}

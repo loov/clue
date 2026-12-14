@@ -31,14 +31,15 @@ func generateDependencyBuilds(ctx context.Context, file *ninja.File, opts NinjaO
 		}
 		sources := resolved.Sources
 		if resolved.Type == "external_static" || resolved.Type == "external_shared" {
-			output := ninjaPathLocal(dependencyOutputPath(opts.BuildDir, variant, dep, opts.Platform))
+			dependency := external[name]
+			libraries := ninjaPaths(append([]string{dependency.Output}, dependency.MoreOutputs...))
 			if emitFetchRules {
 				*file = append(*file, ninja.Build{
-					Rule: "external_dep", Out: []string{output}, InImplicit: []string{"force_external"},
+					Rule: "external_dep", Out: libraries, InImplicit: []string{"force_external"},
 					Vars: ninja.Vars{{Key: "dep", Val: name}, {Key: "variant", Val: variant}, {Key: "platform", Val: opts.Platform.String()}},
 				})
 			}
-			outputs = append(outputs, output)
+			outputs = append(outputs, libraries...)
 			continue
 		}
 		if resolved.Type == "header_only" || resolved.Type == "prebuilt_static" || resolved.Type == "prebuilt_shared" {
