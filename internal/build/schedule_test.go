@@ -122,6 +122,16 @@ func TestBuild_LinksObjectsInSourceOrder(t *testing.T) {
 	if string(stamp) != string(again) {
 		t.Fatal("archive fingerprint changed between a clean and a no-op build")
 	}
+	// A failed archiver can leave a partial output next to an old stamp.
+	if err := os.WriteFile(library, []byte("partial"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := builder.Build(t.Context(), opts); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(library); err != nil || string(data) == "partial" {
+		t.Fatalf("accepted partial archive: %v", err)
+	}
 }
 
 func TestBuild_SharedLibraryFromArchivesWithExports(t *testing.T) {

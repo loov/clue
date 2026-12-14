@@ -179,11 +179,15 @@ func TestCustomTargetRetriesAfterFailedWrite(t *testing.T) {
 		Command: []string{"sh", "-c", "cat input > output && grep -q good input"},
 	}
 	b := &Builder{executor: newExecutor(executorConfig{})}
-	for _, input := range []string{"good", "bad", "good"} {
+	for i, input := range []string{"good", "bad", "good", "bad", "good"} {
 		if err := os.WriteFile("input", []byte(input), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		_, err := b.buildCustomTarget(t.Context(), Options{BuildDir: ".build"}, target)
+		variant := "debug"
+		if i == 3 {
+			variant = "release"
+		}
+		_, err := b.buildCustomTarget(t.Context(), Options{BuildDir: ".build", Variant: variant}, target)
 		if (err != nil) != (input == "bad") {
 			t.Fatalf("input %q: %v", input, err)
 		}

@@ -72,6 +72,15 @@ func TestBuild_BundleLayoutAndSigning(t *testing.T) {
 	if after, err := os.Stat(signature); err != nil || !after.ModTime().Equal(before.ModTime()) {
 		t.Fatalf("no-op build signed the bundle again: %v", err)
 	}
+	if err := os.WriteFile(binary, []byte("another variant"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := builder.Build(t.Context(), opts); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("codesign", "--verify", "--strict", bundle).CombinedOutput(); err != nil {
+		t.Fatalf("overwritten binary: %v\n%s", err, out)
+	}
 	for _, name := range []string{"Info.plist", "PkgInfo"} {
 		path := filepath.Join(bundle, "Contents", name)
 		if err := os.Remove(path); err != nil {

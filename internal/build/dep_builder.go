@@ -280,10 +280,11 @@ func (db *depBuilder) BuildDep(ctx context.Context, dep deps.Dependency, sourceP
 		if fingerprintErr != nil {
 			return nil, fingerprintErr
 		}
-		if opts.ForceRebuild || !linkIsCurrent(libPath, fingerprint) {
+		stamp := outputStamp{db.cache, libPath + ".clue-link", fingerprint, []string{libPath}}
+		if opts.ForceRebuild || !stamp.current() {
 			_, err = db.linker.LinkSharedLibrary(ctx, linkOpts)
 			if err == nil {
-				if cacheErr := storeLinkFingerprint(libPath, fingerprint); cacheErr != nil && opts.Verbosity == VerbosityVerbose {
+				if cacheErr := stamp.save(); cacheErr != nil && opts.Verbosity == VerbosityVerbose {
 					fmt.Printf("    Warning: failed to cache link result: %v\n", cacheErr)
 				}
 			}
@@ -295,10 +296,11 @@ func (db *depBuilder) BuildDep(ctx context.Context, dep deps.Dependency, sourceP
 		if fingerprintErr != nil {
 			return nil, fingerprintErr
 		}
-		if opts.ForceRebuild || !linkIsCurrent(libPath, fingerprint) {
+		stamp := outputStamp{db.cache, libPath + ".clue-link", fingerprint, []string{libPath}}
+		if opts.ForceRebuild || !stamp.current() {
 			_, err = db.linker.CreateStaticLibrary(ctx, archiveOpts)
 			if err == nil {
-				if cacheErr := storeLinkFingerprint(libPath, fingerprint); cacheErr != nil && opts.Verbosity == VerbosityVerbose {
+				if cacheErr := stamp.save(); cacheErr != nil && opts.Verbosity == VerbosityVerbose {
 					fmt.Printf("    Warning: failed to cache archive result: %v\n", cacheErr)
 				}
 			}

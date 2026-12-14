@@ -1,7 +1,6 @@
 package build
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -31,15 +30,8 @@ func (b *Builder) buildCustomTarget(ctx context.Context, opts Options, target co
 	}
 	// The fingerprint lives in the build directory, not beside the outputs,
 	// which may be inside a bundle or another directory the command owns.
-	stamp := filepath.Join(opts.BuildDir, opts.Variant, "custom", target.Name+".clue-link")
-	previous, err := os.ReadFile(stamp)
-	current := err == nil && bytes.Equal(previous, fingerprint)
-	for _, output := range target.Outputs {
-		if _, err := os.Stat(output); err != nil {
-			current = false
-		}
-	}
-	if !opts.ForceRebuild && current {
+	stamp := outputStamp{b.cacheManager, filepath.Join(opts.BuildDir, opts.Variant, "custom", target.Name+".clue-link"), fingerprint, target.Outputs}
+	if !opts.ForceRebuild && stamp.current() {
 		return customTargetResult(target, start), nil
 	}
 	for _, output := range target.Outputs {
@@ -48,7 +40,7 @@ func (b *Builder) buildCustomTarget(ctx context.Context, opts Options, target co
 		}
 	}
 	// A failing command can leave partially written outputs behind.
-	if err := os.Remove(stamp); err != nil && !os.IsNotExist(err) {
+	if err := os.Remove(stamp.path); err != nil && !os.IsNotExist(err) {
 		return nil, fmt.Errorf("invalidating custom target %q: %w", target.Name, err)
 	}
 	err = b.runCustomCommand(ctx, target)
@@ -62,10 +54,7 @@ func (b *Builder) buildCustomTarget(ctx context.Context, opts Options, target co
 			return nil, fmt.Errorf("custom target %q did not produce %q", target.Name, output)
 		}
 	}
-	if err := os.MkdirAll(filepath.Dir(stamp), 0o755); err != nil {
-		return nil, fmt.Errorf("caching custom target %q: %w", target.Name, err)
-	}
-	if err := os.WriteFile(stamp, fingerprint, 0o644); err != nil {
+	if err := stamp.save(); err != nil {
 		return nil, fmt.Errorf("caching custom target %q: %w", target.Name, err)
 	}
 	return customTargetResult(target, start), nil

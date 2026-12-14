@@ -1,7 +1,6 @@
 package build
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -34,17 +33,9 @@ func (b *Builder) finishBundle(ctx context.Context, opts Options, target config.
 		plist = []byte(generated)
 	}
 	fingerprint := fmt.Appendf(nil, "%s\n%s\n%s", linkFingerprint, plist, bundle.Sign)
-	if previous, err := os.ReadFile(bundle.Stamp); err == nil && bytes.Equal(previous, fingerprint) && !opts.ForceRebuild {
-		complete := true
-		for _, path := range []string{bundle.Binary, bundle.InfoPlist, bundle.PkgInfo} {
-			if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
-				complete = false
-				break
-			}
-		}
-		if complete {
-			return nil
-		}
+	stamp := outputStamp{b.cacheManager, bundle.Stamp, fingerprint, []string{bundle.Binary, bundle.InfoPlist, bundle.PkgInfo}}
+	if !opts.ForceRebuild && stamp.current() {
+		return nil
 	}
 	if err := os.Remove(bundle.Stamp); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("invalidating bundle %q: %w", target.Name, err)
@@ -77,10 +68,7 @@ func (b *Builder) finishBundle(ctx context.Context, opts Options, target config.
 			return fmt.Errorf("signing bundle %q: %w: %s", target.Name, err, output)
 		}
 	}
-	if err := os.MkdirAll(filepath.Dir(bundle.Stamp), 0o755); err != nil {
-		return err
-	}
-	return os.WriteFile(bundle.Stamp, fingerprint, 0o644)
+	return stamp.save()
 }
 
 // copyFile copies a file with its permissions.

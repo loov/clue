@@ -248,7 +248,8 @@ func (b *Builder) buildTarget(ctx context.Context, opts Options, target config.T
 		if err != nil {
 			return nil, err
 		}
-		if !opts.ForceRebuild && linkIsCurrent(outputPath, fingerprint) {
+		stamp := outputStamp{b.cacheManager, outputPath + ".clue-link", fingerprint, []string{outputPath}}
+		if !opts.ForceRebuild && stamp.current() {
 			break
 		}
 		progress.Linking(target.Name)
@@ -264,7 +265,7 @@ func (b *Builder) buildTarget(ctx context.Context, opts Options, target config.T
 				Success:  false,
 			}, err
 		}
-		if err := storeLinkFingerprint(outputPath, fingerprint); err != nil && opts.Verbosity == VerbosityVerbose {
+		if err := stamp.save(); err != nil && opts.Verbosity == VerbosityVerbose {
 			fmt.Printf("  Warning: failed to cache link result: %v\n", err)
 		}
 
@@ -278,7 +279,8 @@ func (b *Builder) buildTarget(ctx context.Context, opts Options, target config.T
 		if err != nil {
 			return nil, err
 		}
-		if !opts.ForceRebuild && linkIsCurrent(outputPath, fingerprint) {
+		stamp := outputStamp{b.cacheManager, outputPath + ".clue-link", fingerprint, []string{outputPath}}
+		if !opts.ForceRebuild && stamp.current() {
 			break
 		}
 		progress.Archiving(target.Name)
@@ -294,7 +296,7 @@ func (b *Builder) buildTarget(ctx context.Context, opts Options, target config.T
 				Success:  false,
 			}, err
 		}
-		if err := storeLinkFingerprint(outputPath, fingerprint); err != nil && opts.Verbosity == VerbosityVerbose {
+		if err := stamp.save(); err != nil && opts.Verbosity == VerbosityVerbose {
 			fmt.Printf("  Warning: failed to cache archive result: %v\n", err)
 		}
 
@@ -350,7 +352,8 @@ func (b *Builder) buildTarget(ctx context.Context, opts Options, target config.T
 			// Keep the record out of the bundle's directory, such as dist/.
 			linkStamp = filepath.Join(objDir, "link")
 		}
-		if !opts.ForceRebuild && linkIsCurrentAt(outputPath, linkStamp, fingerprint) {
+		stamp := outputStamp{b.cacheManager, linkStamp + ".clue-link", fingerprint, []string{outputPath}}
+		if !opts.ForceRebuild && stamp.current() {
 			if target.Type == "bundle" {
 				if err := b.finishBundle(ctx, opts, target, fingerprint); err != nil {
 					return nil, err
@@ -371,7 +374,7 @@ func (b *Builder) buildTarget(ctx context.Context, opts Options, target config.T
 				Success:  false,
 			}, err
 		}
-		if err := storeLinkFingerprint(linkStamp, fingerprint); err != nil && opts.Verbosity == VerbosityVerbose {
+		if err := stamp.save(); err != nil && opts.Verbosity == VerbosityVerbose {
 			fmt.Printf("  Warning: failed to cache link result: %v\n", err)
 		}
 		if target.Type == "bundle" {
