@@ -182,13 +182,11 @@ func WriteNinjaTo(ctx context.Context, w io.Writer, opts NinjaOptions) error {
 	// Phony targets
 	file = append(file, ninja.Comment{Lines: []string{"Phony targets"}})
 	for _, variant := range opts.Variants {
-		if outputs, ok := variantOutputs[variant]; ok && len(outputs) > 0 {
-			file = append(file, ninja.Build{
-				Rule: "phony",
-				In:   outputs,
-				Out:  []string{variant},
-			})
-		}
+		file = append(file, ninja.Build{
+			Rule: "phony",
+			In:   variantOutputs[variant],
+			Out:  []string{variant},
+		})
 	}
 
 	if len(opts.Variants) > 0 {

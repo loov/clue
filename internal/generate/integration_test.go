@@ -414,3 +414,42 @@ variants: {
 
 // Dummy dependency variable to ensure deps package is used
 var _ deps.Dependency = (*deps.VendoredDependency)(nil)
+
+func TestNinjaReplacesOptionalArchive(t *testing.T) {
+	for _, tool := range []string{"ninja", "clang", "ar"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("%s not installed", tool)
+		}
+	}
+	t.Chdir(t.TempDir())
+	cfg := createMinimalConfig("core", "static_library", []string{"a.c", "b.c"})
+	core := cfg.Targets["core"]
+	core.Optional = true
+	platform := toolchain.HostPlatform()
+	output := plan.TargetOutput(core, ".build", "debug", platform)
+	for _, name := range core.Sources {
+		if err := os.WriteFile(name, []byte("int "+name[:1]+";"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for count := 2; count >= 1; count-- {
+		core.Sources = core.Sources[:count]
+		cfg.Targets["core"] = core
+		if err := Ninja(t.Context(), NinjaOptions{Config: cfg}); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := exec.Command("ninja").CombinedOutput(); err != nil {
+			t.Fatalf("default build: %v\n%s", err, out)
+		}
+		if _, err := os.Stat(output); count == 2 && !os.IsNotExist(err) {
+			t.Fatalf("default built optional library: %v", err)
+		}
+		if out, err := exec.Command("ninja", output).CombinedOutput(); err != nil {
+			t.Fatalf("building archive: %v\n%s", err, out)
+		}
+		members, err := exec.Command("ar", "t", output).CombinedOutput()
+		if err != nil || !strings.Contains(string(members), "a.c.o") || strings.Contains(string(members), "b.c.o") != (count == 2) {
+			t.Fatalf("expected %d sources, got %s, %v", count, members, err)
+		}
+	}
+}

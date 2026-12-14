@@ -46,6 +46,11 @@ func addNinjaRules(file *ninja.File, msvc, launcher bool) {
 			ninja.Rule{Name: "header_unit", Command: `"$cxx" @$out.rsp`, Rspfile: "$out.rsp", RspfileContent: "$huflags", Description: "HEADER_UNIT $out"},
 		)
 	} else {
+		// ar updates archives in place and would keep removed members.
+		archive := "rm -f -- $out && $ar $args"
+		if hostWindows {
+			archive = `cmd /c (for %f in ($out) do if exist "%~ff" (if exist "%~ff\*" exit /b 1 & del /f /q "%~ff" & if exist "%~ff" exit /b 1)) && $ar $args`
+		}
 		*file = append(*file,
 			ninja.Rule{
 				Name: "cc", Command: cc + " @$object.rsp", Rspfile: "$object.rsp", RspfileContent: "$args",
@@ -63,7 +68,7 @@ func addNinjaRules(file *ninja.File, msvc, launcher bool) {
 			ninja.Rule{Name: "link_c", Command: "$cc @$out.rsp", Rspfile: "$out.rsp", RspfileContent: "$args", Description: "LINK $out"},
 			ninja.Rule{Name: "link_shared", Command: "$cxx @$out.rsp", Rspfile: "$out.rsp", RspfileContent: "$args", Description: "LINK_SHARED $out"},
 			ninja.Rule{Name: "link_shared_c", Command: "$cc @$out.rsp", Rspfile: "$out.rsp", RspfileContent: "$args", Description: "LINK_SHARED $out"},
-			ninja.Rule{Name: "ar", Command: "$ar $args", Description: "AR $out"},
+			ninja.Rule{Name: "ar", Command: archive, Description: "AR $out"},
 			ninja.Rule{Name: "header_unit", Command: "$cxx @$out.rsp", Rspfile: "$out.rsp", RspfileContent: "$huflags", Description: "HEADER_UNIT $out"},
 		)
 	}

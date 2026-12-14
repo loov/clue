@@ -34,7 +34,7 @@ func generateDependencyBuilds(ctx context.Context, file *ninja.File, opts NinjaO
 			output := ninjaPathLocal(dependencyOutputPath(opts.BuildDir, variant, dep, opts.Platform))
 			if emitFetchRules {
 				*file = append(*file, ninja.Build{
-					Rule: "external_dep", Out: []string{output}, InOrderOnly: []string{"force_external"},
+					Rule: "external_dep", Out: []string{output}, InImplicit: []string{"force_external"},
 					Vars: ninja.Vars{{Key: "dep", Val: name}, {Key: "variant", Val: variant}, {Key: "platform", Val: opts.Platform.String()}},
 				})
 			}
