@@ -10,6 +10,7 @@ import (
 	"github.com/loov/clue/internal/build"
 	"github.com/loov/clue/internal/config"
 	"github.com/loov/clue/internal/plan"
+	"github.com/loov/clue/internal/toolchain"
 	"github.com/zeebo/clingy"
 )
 
@@ -39,26 +40,39 @@ func runTests(ctx context.Context, dir, variant, target string, verbosity build.
 		return 1
 	}
 	// Targets that the arguments name with {output:name} are built too.
-	buildTargets := slices.Clone(targets)
-	for _, name := range targets {
-		for _, output := range config.OutputReferences(cfg.Targets[name].Test.Args) {
-			if !slices.Contains(buildTargets, output) {
-				buildTargets = append(buildTargets, output)
+	for _, group := range []*config.Config{cfg.Host, cfg} {
+		var names []string
+		for _, name := range targets {
+			if testConfig(cfg, name) != group {
+				continue
 			}
+			names = append(names, name)
+			names = append(names, config.OutputReferences(group.Targets[name].Test.Args)...)
 		}
-	}
-	if code := runBuild(ctx, dir, variant, target, verbosity, false, jobs, false, false, false, 10, buildTargets); code != 0 {
-		return code
+		if len(names) == 0 {
+			continue
+		}
+		buildTarget := target
+		if group == cfg.Host {
+			buildTarget = ""
+		}
+		slices.Sort(names)
+		if code := runBuild(ctx, dir, selectedVariant, buildTarget, verbosity, false, jobs, false, false, false, 10, slices.Compact(names)); code != 0 {
+			return code
+		}
 	}
 
 	cases := make([]build.TestCase, 0, len(targets))
 	for _, name := range targets {
-		configured := cfg.Targets[name].Test
-		executable := plan.TargetOutput(cfg.Targets[name], cfg.BuildDir, selectedVariant, platform)
-		var emulator []string
-		if output, ok := plan.HostOutput(cfg, cfg.Targets[name], selectedVariant); ok {
-			executable = output
-		} else if emulator, err = build.Emulator(cfg, platform); err != nil {
+		project := testConfig(cfg, name)
+		testPlatform := platform
+		if project == cfg.Host {
+			testPlatform = toolchain.HostPlatform()
+		}
+		configured := project.Targets[name].Test
+		executable := plan.TargetOutput(project.Targets[name], project.BuildDir, selectedVariant, testPlatform)
+		emulator, err := build.Emulator(project, testPlatform)
+		if err != nil {
 			printError(err)
 			return 1
 		}
@@ -76,7 +90,7 @@ func runTests(ctx context.Context, dir, variant, target string, verbosity build.
 			printError(err)
 			return 1
 		}
-		args, err := plan.ExpandArguments(cfg, name, configured.Args, cfg.BuildDir, selectedVariant, platform)
+		args, err := plan.ExpandArguments(project, name, configured.Args, project.BuildDir, selectedVariant, testPlatform)
 		if err != nil {
 			printError(err)
 			return 1
@@ -94,11 +108,19 @@ func runTests(ctx context.Context, dir, variant, target string, verbosity build.
 	return 0
 }
 
+func testConfig(cfg *config.Config, name string) *config.Config {
+	if cfg.Host != nil && cfg.Targets[name].Host {
+		return cfg.Host
+	}
+	return cfg
+}
+
 func selectConfiguredTests(cfg *config.Config, selectors []string) ([]string, error) {
 	selected := make(map[string]bool)
 	for _, selector := range selectors {
 		matched := false
-		for name, target := range cfg.Targets {
+		for name := range cfg.Targets {
+			target := testConfig(cfg, name).Targets[name]
 			if target.Test == nil {
 				continue
 			}
@@ -117,7 +139,8 @@ func selectConfiguredTests(cfg *config.Config, selectors []string) ([]string, er
 		}
 	}
 	if len(selectors) == 0 {
-		for name, target := range cfg.Targets {
+		for name := range cfg.Targets {
+			target := testConfig(cfg, name).Targets[name]
 			if target.Test != nil {
 				selected[name] = true
 			}

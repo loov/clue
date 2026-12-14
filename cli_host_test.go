@@ -112,3 +112,36 @@ targets: {
 		}
 	}
 }
+
+func TestHostTestUsesHostConfiguration(t *testing.T) {
+	if _, err := exec.LookPath("clang"); err != nil {
+		t.Skip("requires clang")
+	}
+	t.Chdir(t.TempDir())
+	t.Setenv(config.VariantEnvVar, "")
+	cross := "linux-arm64"
+	if toolchain.HostPlatform().String() == cross {
+		cross = "linux-amd64"
+	}
+	project := fmt.Sprintf(`name:"host-tests"
+targets: {
+	check: {type:"executable", host:true, sources:["check.c"],test:{}}
+	if _target.os == %q && _target.arch == %q {
+		helper: {type:"executable",sources:["helper.c"]}
+		check: test: {labels:["native"],args:["{output:helper}"],env:{EXPECTED:"1"}}
+	}
+}`, runtime.GOOS, runtime.GOARCH)
+	for path, body := range map[string]string{
+		"clue.cue": project, "helper.c": "int main(void){return 0;}",
+		"check.c": `#include <stdio.h>
+#include <stdlib.h>
+int main(int argc,char **argv){return argc != 2 || !getenv("EXPECTED") || !fopen(argv[1],"rb");}`,
+	} {
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if code := runCLI(t.Context(), []string{"--target", cross, "test", "native"}, "test"); code != 0 {
+		t.Fatal(code)
+	}
+}

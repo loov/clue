@@ -156,7 +156,8 @@ Mark an executable that runs during the build, such as a code generator or a val
 `host: true`. Clue builds it for the machine running clue, even with `--target`. The host build
 uses the configuration that `clue.cue` gives for the host and the host's build directory, and it
 builds the targets the executable depends on for the host too. `{output:name}` refers to that
-build. `clue run` and `clue test` run it without the emulator, `clue install` skips it, and a
+build. Host tests use the host's labels, arguments, output references, environment and working
+directory. `clue run` and `clue test` run it without the emulator, `clue install` skips it, and a
 cross Ninja file builds it by running `clue build`:
 
 ```cue
