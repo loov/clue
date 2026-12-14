@@ -71,10 +71,7 @@ func TestCLI_HelpAndVersionCommands(t *testing.T) {
 }
 
 func TestCLI_QuietMode_NoOutputOnSuccess(t *testing.T) {
-	testDir := filepath.Join("testdata", "multi-target")
-
-	// Clean first
-	runClue(t, testDir, "--all", "clean")
+	testDir := freshProject(t, "multi-target")
 
 	// Build with --quiet
 	stdout, stderr, exitCode := runClue(t, testDir, "--quiet", "build")
@@ -90,10 +87,7 @@ func TestCLI_QuietMode_NoOutputOnSuccess(t *testing.T) {
 }
 
 func TestCLI_VerboseMode_ShowsCommands(t *testing.T) {
-	testDir := filepath.Join("testdata", "multi-target")
-
-	// Clean first
-	runClue(t, testDir, "--all", "clean")
+	testDir := freshProject(t, "multi-target")
 
 	// Build with --verbose (using -v flag)
 	stdout, _, exitCode := runClue(t, testDir, "-v", "build")
@@ -191,10 +185,7 @@ func TestCLI_BuildRejectsUnknownTarget(t *testing.T) {
 }
 
 func TestCLI_VerboseModeShowsCompilationTimes(t *testing.T) {
-	testDir := filepath.Join("testdata", "multi-target")
-
-	// Clean first
-	runClue(t, testDir, "--all", "clean")
+	testDir := freshProject(t, "multi-target")
 
 	// Build with verbose to see timing
 	stdout, _, exitCode := runClue(t, testDir, "-v", "build")
@@ -214,10 +205,7 @@ func TestCLI_VerboseModeShowsCompilationTimes(t *testing.T) {
 }
 
 func TestCLI_RunCommand_BuildsAndExecutes(t *testing.T) {
-	testDir := filepath.Join("testdata", "multi-target")
-
-	// Clean first
-	runClue(t, testDir, "--all", "clean")
+	testDir := freshProject(t, "multi-target")
 
 	// Build first (run command builds but multi-target has dependencies)
 	_, stderr, exitCode := runClue(t, testDir, "build")
@@ -235,10 +223,7 @@ func TestCLI_RunCommand_BuildsAndExecutes(t *testing.T) {
 }
 
 func TestCLI_RunCommand_PassesArguments(t *testing.T) {
-	testDir := filepath.Join("testdata", "args-test")
-
-	// Clean first
-	runClue(t, testDir, "--all", "clean")
+	testDir := freshProject(t, "args-test")
 
 	// Run with arguments
 	stdout, _, exitCode := runClue(t, testDir, "run", "echoargs", "arg1", "arg2")
@@ -308,13 +293,7 @@ func TestCLI_BuildCompilesModuleConsumer(t *testing.T) {
 		t.Skip("clang-scan-deps not available, skipping module build test")
 	}
 
-	testDir := filepath.Join("testdata", "module-test")
-	if _, err := os.Stat(testDir); os.IsNotExist(err) {
-		t.Skip("testdata/module-test not found")
-	}
-
-	// Clean first
-	runClue(t, testDir, "--all", "clean")
+	testDir := freshProject(t, "module-test")
 
 	stdout, stderr, exitCode := runClue(t, testDir, "-v", "run", "moduletest")
 	if exitCode != 0 {
@@ -335,8 +314,7 @@ func TestCLI_ShowcaseTestsPass(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the showcase is not verified with clang on Windows")
 	}
-	testDir := filepath.Join("testdata", "showcase")
-	runClue(t, testDir, "--all", "clean")
+	testDir := freshProject(t, "showcase")
 
 	stdout, stderr, exitCode := runClue(t, testDir, "test")
 	if exitCode != 0 {

@@ -1,13 +1,37 @@
 package main
 
 import (
+	"embed"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/loov/clue/internal/config"
 )
+
+// Directory embeds omit hidden build and dependency directories. Each CLI
+// test gets fresh sources without cleaning a developer's existing build.
+//
+//go:embed testdata/multi-target testdata/syslibs-test testdata/args-test testdata/module-test testdata/showcase
+var buildFixtures embed.FS
+
+func freshProject(t *testing.T, name string) string {
+	t.Helper()
+	t.Setenv(config.VariantEnvVar, "")
+	dir := t.TempDir()
+	files, err := fs.Sub(buildFixtures, "testdata/"+name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.CopyFS(dir, files); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
 
 func testExecutablePath(dir, name string) string {
 	if runtime.GOOS == "windows" {
@@ -246,14 +270,7 @@ func TestBuild_BuildsMultipleTargets(t *testing.T) {
 		t.Fatalf("Failed to build: %v\n%s", err, out)
 	}
 
-	// Get absolute path to testdata
-	testdataDir, err := filepath.Abs(filepath.Join("testdata", "multi-target"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Clean first
-	_ = exec.Command(binary, "-dir", testdataDir, "--all", "clean").Run()
+	testdataDir := freshProject(t, "multi-target")
 
 	// Build the project - must run from project dir due to relative paths
 	cmd = exec.Command(binary, "build")
@@ -316,17 +333,7 @@ func TestBuild_VerboseModePrintsCommands(t *testing.T) {
 		t.Fatalf("Failed to build: %v\n%s", err, out)
 	}
 
-	testdataDir, err := filepath.Abs(filepath.Join("testdata", "multi-target"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Clean first
-	clean := exec.Command(binary, "--all", "clean")
-	clean.Dir = testdataDir
-	if out, err := clean.CombinedOutput(); err != nil {
-		t.Fatalf("Clean failed: %v\n%s", err, out)
-	}
+	testdataDir := freshProject(t, "multi-target")
 
 	// Build with verbose flag
 	cmd = exec.Command(binary, "-v", "build")
@@ -356,10 +363,7 @@ func TestClean_RemovesBuildArtifacts(t *testing.T) {
 		t.Fatalf("Failed to build: %v\n%s", err, out)
 	}
 
-	testdataDir, err := filepath.Abs(filepath.Join("testdata", "multi-target"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testdataDir := freshProject(t, "multi-target")
 
 	// Build first
 	cmd = exec.Command(binary, "build")
@@ -368,7 +372,7 @@ func TestClean_RemovesBuildArtifacts(t *testing.T) {
 		t.Fatalf("Build failed: %v\n%s", err, out)
 	}
 
-	// Clean debug artifacts
+	// Clean the unnamed variant
 	cmd = exec.Command(binary, "clean")
 	cmd.Dir = testdataDir
 	out, err := cmd.CombinedOutput()
@@ -376,10 +380,9 @@ func TestClean_RemovesBuildArtifacts(t *testing.T) {
 		t.Fatalf("Clean failed: %v\n%s", err, out)
 	}
 
-	// Verify debug dir is removed
-	debugDir := filepath.Join(testdataDir, ".build", "debug")
-	if _, err := os.Stat(debugDir); !os.IsNotExist(err) {
-		t.Errorf("Expected debug dir to be removed, but it still exists")
+	variantDir := filepath.Join(testdataDir, ".build", config.UnnamedVariant)
+	if _, err := os.Stat(variantDir); !os.IsNotExist(err) {
+		t.Errorf("Expected variant directory to be removed, but it still exists")
 	}
 
 	// Clean all (flags before command per decision 01-05)
@@ -411,17 +414,7 @@ func TestBuild_LinksSystemLibraries(t *testing.T) {
 		t.Fatalf("Failed to build: %v\n%s", err, out)
 	}
 
-	testdataDir, err := filepath.Abs(filepath.Join("testdata", "syslibs-test"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Clean first
-	clean := exec.Command(binary, "--all", "clean")
-	clean.Dir = testdataDir
-	if out, err := clean.CombinedOutput(); err != nil {
-		t.Fatalf("Clean failed: %v\n%s", err, out)
-	}
+	testdataDir := freshProject(t, "syslibs-test")
 
 	// Build with verbose flag to see linker command
 	cmd = exec.Command(binary, "-v", "build")
