@@ -276,9 +276,9 @@ func moduleCompileFlags(tc toolchain.Toolchain, dependency moduleDependency, out
 		}
 		for _, name := range sortedModuleNames(moduleFiles) {
 			if strings.HasPrefix(name, "<") {
-				flags = append(flags, "/headerUnit:angle", name+"="+moduleFiles[name])
+				flags = append(flags, "/headerUnit:angle", strings.Trim(name, "<>")+"="+moduleFiles[name])
 			} else if strings.HasPrefix(name, `"`) {
-				flags = append(flags, "/headerUnit:quote", name+"="+moduleFiles[name])
+				flags = append(flags, "/headerUnit:quote", strings.Trim(name, `"`)+"="+moduleFiles[name])
 			} else {
 				flags = append(flags, "/reference", name+"="+moduleFiles[name])
 			}

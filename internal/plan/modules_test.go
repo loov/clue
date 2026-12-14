@@ -301,3 +301,18 @@ func TestContainsWord_MatchesWholeWordsOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestCompileMSVCHeaderUnitNames(t *testing.T) {
+	inv, err := Compile(testMSVCToolchain(), CompileOptions{
+		Source: "main.cpp", Output: "main.obj", Std: "c++20",
+		ModuleFiles: map[string]string{`"answer.hpp"`: "answer.ifc", "<vector>": "vector.ifc"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for flag, mapping := range map[string]string{"/headerUnit:angle": "vector=vector.ifc", "/headerUnit:quote": "answer.hpp=answer.ifc"} {
+		if i := slices.Index(inv.Arguments, flag); i < 0 || i+1 >= len(inv.Arguments) || inv.Arguments[i+1] != mapping {
+			t.Errorf("missing %s %s in %q", flag, mapping, inv.Arguments)
+		}
+	}
+}
