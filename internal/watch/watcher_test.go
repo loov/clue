@@ -347,3 +347,35 @@ func TestWatcherMovedTree(t *testing.T) {
 	w.HandleEventPath("clue.cue")
 	waitForRebuild(t, events, "clue.cue")
 }
+
+func TestWatcherMovesTreeOut(t *testing.T) {
+	root := t.TempDir()
+	sub := filepath.Join(root, "sub")
+	nested := filepath.Join(sub, "nested")
+	if err := os.MkdirAll(nested, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(nested, "b.c"), []byte("int b;"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	events := make(chan string, 2)
+	w, err := NewWatcher(Config{SourceDirs: []string{root}, OnRebuild: func(path string) { events <- path }, DebounceDur: 20 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Stop()
+	if err := w.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(sub, filepath.Join(t.TempDir(), "moved")); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-events:
+	case <-time.After(2 * time.Second):
+		t.Fatal("no rebuild after moving directory out")
+	}
+	if got := w.WatchCount(); got != 1 {
+		t.Errorf("watching %d directories, want only root", got)
+	}
+}

@@ -147,10 +147,9 @@ func (w *Watcher) handleEvent(event fsnotify.Event) {
 	if event.Op == fsnotify.Chmod {
 		return
 	}
+	var removedDir bool
 	if event.Op&(fsnotify.Remove|fsnotify.Rename) != 0 {
-		w.mu.Lock()
-		delete(w.watched, filepath.Clean(event.Name))
-		w.mu.Unlock()
+		removedDir = w.removeTree(filepath.Clean(event.Name))
 	}
 	if event.Op&fsnotify.Create != 0 {
 		if info, err := os.Stat(event.Name); err == nil && info.IsDir() {
@@ -167,7 +166,7 @@ func (w *Watcher) handleEvent(event fsnotify.Event) {
 	}
 
 	// Only process relevant file types
-	if !IsRelevantFile(event.Name) {
+	if !removedDir && !IsRelevantFile(event.Name) {
 		return
 	}
 
@@ -189,6 +188,29 @@ func (w *Watcher) handleEvent(event fsnotify.Event) {
 }
 
 func ignoredDir(name string) bool { return name == ".git" || name == ".deps" || name == ".build" }
+
+// A directory rename need not produce events for any of its files.
+func (w *Watcher) removeTree(root string) bool {
+	w.mu.Lock()
+	if _, ok := w.watched[root]; !ok {
+		w.mu.Unlock()
+		return false
+	}
+	var paths []string
+	for path := range w.watched {
+		if path == root || strings.HasPrefix(path, root+string(filepath.Separator)) {
+			delete(w.watched, path)
+			paths = append(paths, path)
+		}
+	}
+	w.mu.Unlock()
+	for _, path := range paths {
+		if err := w.watcher.Remove(path); err != nil && !errors.Is(err, fsnotify.ErrNonExistentWatch) && w.config.OnError != nil {
+			w.config.OnError(err)
+		}
+	}
+	return true
+}
 
 func (w *Watcher) addTree(root string) (string, error) {
 	var first string
