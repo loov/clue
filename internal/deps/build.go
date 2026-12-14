@@ -14,6 +14,7 @@ import (
 
 // BuildConfig is the source-level build configuration for a dependency.
 type BuildConfig struct {
+	GlobDirs       []string
 	Sources        []string
 	Includes       []string
 	Defines        []string
@@ -72,7 +73,7 @@ func ResolveBuildConfig(dep Dependency, sourcePath string) (BuildConfig, error) 
 		if targetType == "" {
 			targetType = "static_library"
 		}
-		sources, err := expandSourceGlobs(inline.Sources, inline.Exclude, sourcePath)
+		expanded, err := pathglob.Expand(sourcePath, inline.Sources, nil, true)
 		if err != nil {
 			return BuildConfig{}, fmt.Errorf("failed to expand source globs: %w", err)
 		}
@@ -81,7 +82,7 @@ func ResolveBuildConfig(dep Dependency, sourcePath string) (BuildConfig, error) 
 			includes = append(includes, filepath.Join(sourcePath, include))
 		}
 		config := BuildConfig{
-			Sources: sources, Includes: includes, Defines: slices.Clone(inline.Defines),
+			Sources: pathglob.Exclude(expanded.Files, inline.Exclude), GlobDirs: expanded.Dirs, Includes: includes, Defines: slices.Clone(inline.Defines),
 			Depends: slices.Clone(inline.Depends), Libraries: slices.Clone(inline.Libraries),
 			Commands: inline.Commands, Type: targetType,
 			Flags: toolchain.Flags{RawCompiler: slices.Clone(inline.CompilerFlags), RawLinker: slices.Clone(inline.LinkerFlags), Warnings: inline.Warnings},
@@ -278,7 +279,9 @@ func buildConfigFromValue(value cue.Value, sourcePath, dependencyName, configure
 	}
 	// Sources may be empty here when the dependency is not fetched yet; the
 	// builders report that when they compile it.
-	config.Sources, err = expandSourceGlobs(sources, excludes, sourcePath)
+	expanded, err := pathglob.Expand(sourcePath, sources, nil, true)
+	config.Sources = pathglob.Exclude(expanded.Files, excludes)
+	config.GlobDirs = expanded.Dirs
 	if err != nil {
 		return BuildConfig{}, fmt.Errorf("failed to expand source globs: %w", err)
 	}
@@ -297,27 +300,6 @@ func cueStrings(value cue.Value, field string) []string {
 		}
 	}
 	return result
-}
-
-func expandSourceGlobs(patterns, excludes []string, sourcePath string) ([]string, error) {
-	var result []string
-	seen := make(map[string]bool)
-	for _, pattern := range patterns {
-		matches := []string{pattern}
-		if pathglob.HasMeta(pattern) {
-			var err error
-			if matches, err = pathglob.Glob(sourcePath, pattern); err != nil {
-				return nil, fmt.Errorf("invalid glob pattern %q: %w", pattern, err)
-			}
-		}
-		for _, match := range matches {
-			if !seen[match] {
-				result = append(result, match)
-				seen[match] = true
-			}
-		}
-	}
-	return pathglob.Exclude(result, excludes), nil
 }
 
 // ConsumerUsage returns the include root and usage a dependency passes to its

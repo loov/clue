@@ -3,6 +3,7 @@
 package pathglob
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path"
@@ -42,6 +43,38 @@ func matchSegments(pattern, name []string) bool {
 		pattern, name = pattern[1:], name[1:]
 	}
 	return len(name) == 0
+}
+
+// Expansion keeps a file list together with the directories that determined it.
+type Expansion struct {
+	Files, Dirs []string
+}
+
+// Expand retains literal and deferred entries, removing duplicates in input order.
+// Dependencies can have empty globs before a checkout is available.
+func Expand(root string, entries []string, deferred func(string) bool, allowEmpty bool) (Expansion, error) {
+	var result Expansion
+	seen := make(map[string]bool)
+	for _, entry := range entries {
+		files := []string{entry}
+		if HasMeta(entry) && (deferred == nil || !deferred(entry)) {
+			var err error
+			files, err = GlobWithDirs(root, entry, func(dir string) { result.Dirs = append(result.Dirs, dir) })
+			if err != nil {
+				return Expansion{}, fmt.Errorf("invalid pattern %q: %w", entry, err)
+			}
+			if !allowEmpty && len(files) == 0 {
+				return Expansion{}, fmt.Errorf("pattern %q matched no files", entry)
+			}
+		}
+		for _, file := range files {
+			if !seen[file] {
+				result.Files = append(result.Files, file)
+				seen[file] = true
+			}
+		}
+	}
+	return result, nil
 }
 
 // Glob returns the regular files matching pattern, sorted. A relative

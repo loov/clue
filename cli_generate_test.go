@@ -97,46 +97,74 @@ func TestNinjaTracksSourceGlobs(t *testing.T) {
 			t.Skip(err)
 		}
 	}
-	dir := t.TempDir()
-	write := func(path, data string) {
-		t.Helper()
-		path = filepath.Join(dir, path)
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write("clue.cue", `name:"demo"
+	for _, kind := range []string{"project", "vendored"} {
+		t.Run(kind, func(t *testing.T) {
+			dir := t.TempDir()
+			root := "src"
+			lib := "lib/libapi.a"
+			write := func(path, data string) {
+				t.Helper()
+				path = filepath.Join(dir, path)
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if kind == "vendored" {
+				root = "vendor/api/src"
+				lib = "deps/api/lib/libapi.a"
+				write("clue.cue", `name:"demo"
+dependencies:api:{type:"vendored",path:"vendor/api",build:{targetType:"static_library",sources:["src/*.c"]}}
+targets:app:{type:"executable",sources:["main.c"],depends:["api"]}`)
+				write("main.c", "int a(void); int main(void){return a();}")
+			} else {
+				write("clue.cue", `name:"demo"
 targets: api:{type:"static_library",sources:["src/**/*.c"]}`)
-	write("src/a.c", "int a(void){return 1;}")
-	if _, stderr, code := runClue(t, dir, "generate", "ninja"); code != 0 {
-		t.Fatal(stderr)
-	}
-	run := func(name string, args ...string) string {
-		t.Helper()
-		cmd := exec.CommandContext(t.Context(), name, args...)
-		cmd.Dir = dir
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("%v: %s", err, out)
-		}
-		return string(out)
-	}
-	run("ninja")
-	write("src/sub/b.c", "int b(void){return 2;}")
-	run("ninja")
-	path := filepath.Join(".build", "ninja", "default", "lib", "libapi.a")
-	if got := run("ar", "t", path); !strings.Contains(got, "b.c.o") {
-		t.Fatalf("new source missing: %s", got)
-	}
-	if err := os.Rename(filepath.Join(dir, "src", "sub"), filepath.Join(dir, "away")); err != nil {
-		t.Fatal(err)
-	}
-	run("ninja")
-	if got := run("ar", "t", path); strings.Contains(got, "b.c.o") {
-		t.Fatalf("old source still present: %s", got)
+			}
+			write(root+"/a.c", "int a(void){return 1;}")
+			if _, stderr, code := runClue(t, dir, "generate", "ninja"); code != 0 {
+				t.Fatal(stderr)
+			}
+			run := func(name string, args ...string) string {
+				t.Helper()
+				cmd := exec.CommandContext(t.Context(), name, args...)
+				cmd.Dir = dir
+				out, err := cmd.CombinedOutput()
+				if err != nil {
+					t.Fatalf("%v: %s", err, out)
+				}
+				return string(out)
+			}
+			check := func(want bool) {
+				t.Helper()
+				run("ninja")
+				run(clueBinary, "build")
+				for _, build := range []string{".build/ninja", ".build"} {
+					path := filepath.Join(build, "default", lib)
+					if got := run("ar", "t", path); strings.Contains(got, "b.c.o") != want {
+						t.Fatalf("%s: want b.c.o present=%t, got %s", path, want, got)
+					}
+				}
+				if out := run("ninja"); !strings.Contains(out, "no work to do") {
+					t.Errorf("unchanged build: %s", out)
+				}
+			}
+			check(false)
+			added := root + "/b.c"
+			remove := added
+			if kind == "project" {
+				remove = root + "/sub"
+				added = remove + "/b.c"
+			}
+			write(added, "int b(void){return 2;}")
+			check(true)
+			if err := os.Rename(filepath.Join(dir, remove), filepath.Join(dir, "away")); err != nil {
+				t.Fatal(err)
+			}
+			check(false)
+		})
 	}
 }
 

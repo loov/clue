@@ -358,31 +358,9 @@ func expandTargetGlobs(config *Config, root string, deferMissingDependencies boo
 }
 
 func (cfg *Config) expandFileGlobs(root string, entries []string, deferred func(string) bool) ([]string, error) {
-	result := make([]string, 0, len(entries))
-	seen := make(map[string]bool)
-	for _, entry := range entries {
-		if !pathglob.HasMeta(entry) || deferred(entry) {
-			if !seen[entry] {
-				seen[entry] = true
-				result = append(result, entry)
-			}
-			continue
-		}
-		matches, err := pathglob.GlobWithDirs(root, entry, func(dir string) { cfg.GlobDirs = append(cfg.GlobDirs, dir) })
-		if err != nil {
-			return nil, fmt.Errorf("invalid pattern %q: %w", entry, err)
-		}
-		if len(matches) == 0 {
-			return nil, fmt.Errorf("pattern %q matched no files", entry)
-		}
-		for _, path := range matches {
-			if !seen[path] {
-				seen[path] = true
-				result = append(result, path)
-			}
-		}
-	}
-	return result, nil
+	expanded, err := pathglob.Expand(root, entries, deferred, false)
+	cfg.GlobDirs = append(cfg.GlobDirs, expanded.Dirs...)
+	return expanded.Files, err
 }
 
 // convertCUEError transforms CUE errors into rich errors

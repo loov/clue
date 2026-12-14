@@ -29,6 +29,9 @@ func generateDependencyBuilds(ctx context.Context, file *ninja.File, opts NinjaO
 		if err != nil {
 			return nil, fmt.Errorf("dependency %q: %w", name, err)
 		}
+		for _, dir := range resolved.GlobDirs {
+			opts.regenInputs[dir] = true
+		}
 		sources := resolved.Sources
 		if resolved.Type == "external_static" || resolved.Type == "external_shared" {
 			dependency := external[name]
