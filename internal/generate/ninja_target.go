@@ -284,13 +284,11 @@ func generateTargetBuilds(file *ninja.File, opts NinjaOptions, variant string, v
 		})
 
 	case "static_library":
-		invocation := plan.Archive(tc, plan.ArchiveOptions{Objects: ninjaArgumentPaths(objects), Output: argumentOutput})
-		*file = append(*file, ninja.Build{
-			Rule: "ar",
-			In:   objects,
-			Out:  []string{outputPath},
-			Vars: ninja.Vars{{Key: "args", Val: ninjaResponseArguments(tc, invocation.Arguments)}},
-		})
+		archive, err := ninjaArchive(tc, objects, outputPath)
+		if err != nil {
+			return nil, err
+		}
+		*file = append(*file, archive)
 
 	case "shared_library", "bundle":
 		runtimeOutput := argumentOutput
@@ -341,6 +339,20 @@ func generateTargetBuilds(file *ninja.File, opts NinjaOptions, variant string, v
 		return headerUnitBuilds, nil
 	}
 	return append([]string{outputPath}, headerUnitBuilds...), nil
+}
+
+func ninjaArchive(tc toolchain.Toolchain, objects []string, output string) (ninja.Build, error) {
+	invocation := plan.Archive(tc, plan.ArchiveOptions{Objects: ninjaArgumentPaths(objects), Output: output})
+	vars := ninja.Vars{{Key: "args", Val: ninjaResponseArguments(tc, invocation.Arguments)}}
+	if hostWindows && tc.Name() != "msvc" {
+		// del needs a native filename. Never expand a pattern or environment variable.
+		if strings.ContainsAny(output, `*?%"`) {
+			return ninja.Build{}, fmt.Errorf("unsafe Windows archive path %q", output)
+		}
+		path := strings.NewReplacer("/", `\`, "$", "$$").Replace(output)
+		vars = append(vars, ninja.Var{Key: "archive", Val: path})
+	}
+	return ninja.Build{Rule: "ar", In: objects, Out: []string{output}, Vars: vars}, nil
 }
 
 // addBundleFinish adds the statement that writes a macOS bundle's Info.plist

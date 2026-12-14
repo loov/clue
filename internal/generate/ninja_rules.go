@@ -51,7 +51,7 @@ func addNinjaRules(file *ninja.File, msvc, launcher bool) {
 		// ar updates archives in place and would keep removed members.
 		archive := "rm -f -- $out && $ar $args"
 		if hostWindows {
-			archive = `cmd /c (for %f in ($out) do if exist "%~ff" (if exist "%~ff\*" exit /b 1 & del /f /q "%~ff" & if exist "%~ff" exit /b 1)) && $ar $args`
+			archive = `cmd /d /c (if exist "$archive" (if exist "$archive\*" exit /b 1 & del /f /q "$archive" & if exist "$archive" exit /b 1)) && $ar $args`
 		}
 		*file = append(*file,
 			ninja.Rule{

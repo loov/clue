@@ -907,9 +907,11 @@ func TestNinja_NormalizesPathsToForwardSlashes(t *testing.T) {
 
 	content := buf.String()
 
-	// Verify paths use forward slashes (not backslashes)
-	if strings.Contains(content, "\\") {
-		t.Errorf("Found backslash in generated ninja file, should use forward slashes:\n%s", content)
+	// Native shell commands can use backslashes. Ninja graph paths cannot.
+	for line := range strings.Lines(content) {
+		if strings.HasPrefix(line, "build ") && strings.Contains(line, `\`) {
+			t.Errorf("backslash in build edge: %s", line)
+		}
 	}
 
 	// Verify source paths with subdirectories
@@ -1478,5 +1480,26 @@ func TestNinja_LauncherWrapsCompilesOnly(t *testing.T) {
 		if !strings.Contains(content, want) {
 			t.Errorf("Ninja output missing %q:\n%s", want, content)
 		}
+	}
+}
+
+func TestNinjaWindowsArchivePath(t *testing.T) {
+	previous := hostWindows
+	hostWindows = true
+	t.Cleanup(func() { hostWindows = previous })
+	cfg := createMinimalConfig("core", "static_library", []string{"a.c"})
+	var buf bytes.Buffer
+	if err := WriteNinjaTo(t.Context(), &buf, NinjaOptions{
+		Config: cfg, BuildDir: "out dir", Platform: toolchain.Platform{OS: "linux", Arch: "amd64"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`archive = out dir\debug\lib\libcore.a`, `del /f /q "$archive"`, `if exist "$archive" exit /b 1`, `build out$ dir/debug/lib/libcore.a: ar`} {
+		if !strings.Contains(buf.String(), want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	if err := WriteNinjaTo(t.Context(), &buf, NinjaOptions{Config: cfg, BuildDir: "unsafe*", Platform: toolchain.Platform{OS: "linux", Arch: "amd64"}}); err == nil {
+		t.Fatal("accepted wildcard in a Windows deletion command")
 	}
 }

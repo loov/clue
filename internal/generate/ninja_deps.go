@@ -145,13 +145,11 @@ func generateDependencyBuilds(ctx context.Context, file *ninja.File, opts NinjaO
 			addImportLibraryOutput(&statement, invocation.ImportLibrary)
 			*file = append(*file, statement)
 		} else {
-			invocation := plan.Archive(tc, plan.ArchiveOptions{
-				Objects: ninjaArgumentPaths(objects), Output: NinjaPath(rawOutput),
-			})
-			*file = append(*file, ninja.Build{
-				Rule: "ar", In: objects, Out: []string{output},
-				Vars: ninja.Vars{{Key: "args", Val: ninjaResponseArguments(tc, invocation.Arguments)}},
-			})
+			archive, err := ninjaArchive(tc, objects, output)
+			if err != nil {
+				return nil, err
+			}
+			*file = append(*file, archive)
 		}
 		outputs = append(outputs, output)
 	}

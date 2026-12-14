@@ -425,6 +425,7 @@ func TestNinjaReplacesOptionalArchive(t *testing.T) {
 	cfg := createMinimalConfig("core", "static_library", []string{"a.c", "b.c"})
 	core := cfg.Targets["core"]
 	core.Optional = true
+	core.FileName = "core library.a"
 	platform := toolchain.HostPlatform()
 	output := plan.TargetOutput(core, ".build", "debug", platform)
 	for _, name := range core.Sources {
