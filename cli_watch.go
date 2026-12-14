@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"sync"
 	"time"
@@ -24,61 +23,32 @@ func (c *watchCommand) Execute(ctx context.Context) error {
 }
 
 func runWatch(ctx context.Context, dir, variant, target string, verbosity build.Verbosity, jobs int, keepGoing bool) int {
-	// Load initial config
-	cfg, selectedVariant, targetPlatform, err := loadConfig(dir, variant, target, verbosity)
-	if err != nil {
-		printError(err)
-		return 1
-	}
-
 	actualJobs := resolvedJobs(jobs)
-
-	buildCuePath := filepath.Join(dir, "clue.cue")
-	_, configErr := os.Stat(buildCuePath)
-	autoDiscover := os.IsNotExist(configErr)
-
-	// Track current build cancel function
 	var currentCancel context.CancelFunc
-	var buildMu sync.Mutex
+	var cancelMu, buildMu sync.Mutex
 
-	// Reload config and run build
-	doBuild := func(trigger string, isConfigChange bool) {
-		if ctx.Err() != nil {
-			return
-		}
-		buildMu.Lock()
-		// Cancel any in-progress build
+	doBuild := func(trigger string) error {
+		buildCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		cancelMu.Lock()
 		if currentCancel != nil {
 			currentCancel()
 		}
-
-		// Clear screen
-		fmt.Print("\033[H\033[2J")
-
-		// Print timestamp and trigger
-		now := time.Now().Format("15:04:05")
-		if isConfigChange || autoDiscover {
-			fmt.Printf("[%s] Project changed: %s - reloading...\n", now, trigger)
-			// Reload config
-			var err error
-			cfg, selectedVariant, targetPlatform, err = loadConfig(dir, variant, target, verbosity)
-			if err != nil {
-				printError(err)
-				buildMu.Unlock()
-				return
-			}
-			_, configErr = os.Stat(buildCuePath)
-			autoDiscover = os.IsNotExist(configErr)
-		} else {
-			fmt.Printf("[%s] Change detected: %s\n", now, trigger)
-		}
-		fmt.Printf("[%s] Rebuilding...\n", now)
-
-		// Create a child context so a new change can interrupt only this build.
-		buildCtx, cancel := context.WithCancel(ctx)
-		defer cancel()
 		currentCancel = cancel
-		buildMu.Unlock()
+		cancelMu.Unlock()
+
+		// Let the previous build finish flushing its cache before starting another.
+		buildMu.Lock()
+		defer buildMu.Unlock()
+		if buildCtx.Err() != nil {
+			return nil
+		}
+		fmt.Printf("\033[H\033[2J[%s] Rebuilding after %s...\n", time.Now().Format("15:04:05"), trigger)
+		// Loading expands globs and the build mutates the resulting configuration.
+		cfg, selectedVariant, targetPlatform, err := loadConfig(dir, variant, target, verbosity)
+		if err != nil {
+			return err
+		}
 
 		// Build options
 		opts := build.Options{
@@ -91,21 +61,25 @@ func runWatch(ctx context.Context, dir, variant, target string, verbosity build.
 		}
 
 		// Run build
-		_, err := build.Build(buildCtx, opts, targetPlatform)
+		_, err = build.Build(buildCtx, opts, targetPlatform)
 		if errors.Is(buildCtx.Err(), context.Canceled) {
 			if ctx.Err() == nil {
 				fmt.Println("Build interrupted - new changes detected")
 			}
-			return
+			return nil
 		}
 		if err != nil {
 			printError(err)
 		}
+		return nil
 	}
 
 	// Initial build
 	fmt.Println("Starting watch mode...")
-	doBuild("initial build", false)
+	if err := doBuild("startup"); err != nil {
+		printError(err)
+		return 1
+	}
 	if ctx.Err() != nil {
 		return 1
 	}
@@ -113,10 +87,14 @@ func runWatch(ctx context.Context, dir, variant, target string, verbosity build.
 	// Setup watcher
 	watcher, err := watch.NewWatcher(watch.Config{
 		SourceDirs:   []string{"."},
-		BuildCuePath: buildCuePath,
+		BuildCuePath: filepath.Join(dir, "clue.cue"),
 		DebounceDur:  300 * time.Millisecond,
-		OnRebuild:    doBuild,
-		OnError:      printError,
+		OnRebuild: func(trigger string, _ bool) {
+			if err := doBuild(trigger); err != nil {
+				printError(err)
+			}
+		},
+		OnError: printError,
 	})
 	if err != nil {
 		printError(err)

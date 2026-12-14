@@ -208,8 +208,8 @@ the selected target doesn't declare.
 
 `clue watch` builds once, then watches the project for changes to sources, headers, modules,
 assembly and CUE files. It waits for 300 ms without changes before building. A new change cancels
-a build in progress, and a CUE change reloads the configuration. It ignores `.git`, `.deps` and
-`.build`.
+a build in progress. Each rebuild reloads the configuration so source globs pick up added and
+removed files. It ignores `.git`, `.deps` and `.build`.
 
 Watching relies on the operating system's file notifications, so use a local checkout. NFS, SMB
 and other network filesystems may not report changes, and a very large tree can exceed the
