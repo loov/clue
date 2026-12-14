@@ -5,6 +5,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"github.com/loov/clue/internal/config"
+	"github.com/loov/clue/internal/toolchain"
 )
 
 // A bundle linked from static libraries alone has no object files, for which
@@ -34,4 +37,42 @@ targets: {
 			t.Errorf("build for %s = %d\nstderr: %s", target, code, stderr)
 		}
 	}
+}
+
+func TestWindowsImportLibraryRebuilt(t *testing.T) {
+	if _, err := exec.LookPath("zig"); err != nil {
+		t.Skip("zig not installed")
+	}
+	t.Chdir(t.TempDir())
+	t.Setenv(config.VariantEnvVar, "")
+	for name, data := range map[string]string{
+		"clue.cue": `name:"dll"
+toolchain: compiler:"zig"
+targets: api:{type:"shared_library",sources:["api.c"]}`,
+		"api.c": "__declspec(dllexport) int answer(void){return 42;}",
+	} {
+		if err := os.WriteFile(name, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	target := toolchain.Platform{OS: "windows", Arch: "amd64"}
+	lib := filepath.Join(config.TargetBuildDir(".build", target), config.UnnamedVariant, "lib", "api.lib")
+	buildDLL := func() {
+		t.Helper()
+		if code := runCLI(t.Context(), []string{"--target", target.String(), "build"}, "test"); code != 0 {
+			t.Fatal(code)
+		}
+		if info, err := os.Stat(lib); err != nil || info.Size() == 0 {
+			t.Fatalf("missing import library after build: %v", err)
+		}
+	}
+	buildDLL()
+	if err := os.Rename(lib, lib+".old"); err != nil {
+		t.Fatal(err)
+	}
+	buildDLL()
+	if err := os.Truncate(lib, 0); err != nil {
+		t.Fatal(err)
+	}
+	buildDLL()
 }

@@ -253,7 +253,7 @@ func (db *depBuilder) BuildDep(ctx context.Context, dep deps.Dependency, sourceP
 		if fingerprintErr != nil {
 			return nil, fingerprintErr
 		}
-		stamp := outputStamp{db.cache, libPath + ".clue-link", fingerprint, []string{libPath}}
+		stamp := outputStamp{db.cache, libPath + ".clue-link", fingerprint, linkOpts.Outputs(opts.Platform)}
 		if opts.ForceRebuild || !stamp.current() {
 			_, err = db.linker.LinkSharedLibrary(ctx, linkOpts)
 			if err == nil {

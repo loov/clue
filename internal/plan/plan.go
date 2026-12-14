@@ -212,7 +212,7 @@ func CheckOutputs(cfg *config.Config, selected map[string]bool, buildDir, varian
 			case "bundle":
 				paths = append(paths, BundleLayout(target, buildDir, variant, platform).Dir)
 			case "shared_library":
-				paths = append(paths, LinkInputPath(output, target.Type, platform))
+				paths = SharedLibraryOptions{Output: output}.Outputs(platform)
 			}
 		}
 		for _, path := range paths {

@@ -329,7 +329,7 @@ func (b *Builder) buildTarget(ctx context.Context, opts Options, target config.T
 			// Keep the record out of the bundle's directory, such as dist/.
 			linkStamp = filepath.Join(objDir, "link")
 		}
-		stamp := outputStamp{b.cacheManager, linkStamp + ".clue-link", fingerprint, []string{outputPath}}
+		stamp := outputStamp{b.cacheManager, linkStamp + ".clue-link", fingerprint, sharedOpts.Outputs(b.target)}
 		if !opts.ForceRebuild && stamp.current() {
 			if target.Type == "bundle" {
 				if err := b.finishBundle(ctx, opts, target, fingerprint); err != nil {

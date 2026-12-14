@@ -119,7 +119,7 @@ func installArtifacts(opts InstallOptions, target config.Target, root string) []
 		return [][2]string{{filepath.Join(buildRoot, "lib", name), filepath.Join(root, "lib", name)}}
 	case "shared_library":
 		if opts.Platform.OS == "windows" {
-			importLibrary := strings.TrimSuffix(name, filepath.Ext(name)) + ".lib"
+			importLibrary := plan.LinkInputPath(name, target.Type, opts.Platform)
 			return [][2]string{
 				{filepath.Join(buildRoot, "lib", name), filepath.Join(root, "bin", name)},
 				{filepath.Join(buildRoot, "lib", importLibrary), filepath.Join(root, "lib", importLibrary)},

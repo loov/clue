@@ -49,6 +49,25 @@ func LinkInputPath(output, targetType string, platform toolchain.Platform) strin
 	return output
 }
 
+// Outputs lists the files required by consumers of the shared library.
+// Bundles have no link consumers, even if the linker emits an import library.
+func (opts SharedLibraryOptions) Outputs(platform toolchain.Platform) []string {
+	if platform.OS == "windows" && !opts.Bundle {
+		return []string{opts.Output, opts.importLibrary(platform)}
+	}
+	return []string{opts.Output}
+}
+
+func (opts SharedLibraryOptions) importLibrary(platform toolchain.Platform) string {
+	if platform.OS != "windows" {
+		return ""
+	}
+	if opts.ImportLibrary != "" {
+		return opts.ImportLibrary
+	}
+	return LinkInputPath(opts.Output, "shared_library", platform)
+}
+
 // Link returns an executable linker invocation.
 func Link(tc toolchain.Toolchain, platform toolchain.Platform, opts LinkOptions) Invocation {
 	if tc.Name() == "msvc" {
@@ -67,13 +86,7 @@ func Link(tc toolchain.Toolchain, platform toolchain.Platform, opts LinkOptions)
 
 // LinkShared returns a shared-library linker invocation.
 func LinkShared(tc toolchain.Toolchain, platform toolchain.Platform, opts SharedLibraryOptions) Invocation {
-	importLibrary := ""
-	if platform.OS == "windows" {
-		importLibrary = opts.ImportLibrary
-		if importLibrary == "" {
-			importLibrary = strings.TrimSuffix(opts.Output, filepath.Ext(opts.Output)) + ".lib"
-		}
-	}
+	importLibrary := opts.importLibrary(platform)
 	if tc.Name() == "msvc" {
 		args := append([]string(nil), tc.LinkerFlags(opts.Flags, nil)...)
 		args = append(args, "/DLL")
