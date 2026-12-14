@@ -89,7 +89,7 @@ func runWatch(ctx context.Context, dir, variant, target string, verbosity build.
 		SourceDirs:   []string{"."},
 		BuildCuePath: filepath.Join(dir, "clue.cue"),
 		DebounceDur:  300 * time.Millisecond,
-		OnRebuild: func(trigger string, _ bool) {
+		OnRebuild: func(trigger string) {
 			if err := doBuild(trigger); err != nil {
 				printError(err)
 			}

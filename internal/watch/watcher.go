@@ -21,15 +21,13 @@ type Config struct {
 	// SourceDirs are the directories to watch for source file changes.
 	SourceDirs []string
 	// BuildCuePath is the path to clue.cue for config change detection.
-	// If set, changes to this file trigger a config reload flag.
 	BuildCuePath string
 	// DebounceDur is the debounce window duration.
 	// Defaults to DefaultDebounceDuration (300ms) if zero.
 	DebounceDur time.Duration
 	// OnRebuild is called when a rebuild is needed after the debounce window.
 	// trigger is the path of the first file that triggered the rebuild.
-	// isConfigChange is true if a .cue file changed (requires config reload).
-	OnRebuild func(trigger string, isConfigChange bool)
+	OnRebuild func(trigger string)
 	// OnError receives asynchronous filesystem watcher failures.
 	OnError func(error)
 }
@@ -44,7 +42,6 @@ type Watcher struct {
 	loop           sync.WaitGroup
 	done           chan struct{}
 	pendingTrigger string // first file that triggered current debounce window
-	isConfigChange bool   // whether a config file changed in current window
 	watched        map[string]struct{}
 }
 
@@ -72,7 +69,7 @@ func NewWatcher(cfg Config) (*Watcher, error) {
 
 	// Add source directories to watch
 	for _, dir := range cfg.SourceDirs {
-		if err := w.addTree(dir); err != nil {
+		if _, err := w.addTree(dir); err != nil {
 			return nil, errors.Join(err, fsWatcher.Close())
 		}
 	}
@@ -157,10 +154,15 @@ func (w *Watcher) handleEvent(event fsnotify.Event) {
 	}
 	if event.Op&fsnotify.Create != 0 {
 		if info, err := os.Stat(event.Name); err == nil && info.IsDir() {
-			if err := w.addTree(event.Name); err != nil && w.config.OnError != nil {
+			if ignoredDir(info.Name()) {
+				return
+			}
+			// A moved tree may already contain files with no create events.
+			trigger, err := w.addTree(event.Name)
+			if err != nil && w.config.OnError != nil {
 				w.config.OnError(err)
 			}
-			return
+			event.Name = trigger
 		}
 	}
 
@@ -177,11 +179,6 @@ func (w *Watcher) handleEvent(event fsnotify.Event) {
 		w.pendingTrigger = event.Name
 	}
 
-	// Check if this is a config file change
-	if isConfigFile(event.Name) {
-		w.isConfigChange = true
-	}
-
 	// Reset/start debounce timer
 	if w.debounceTimer != nil {
 		w.debounceTimer.Stop()
@@ -191,22 +188,26 @@ func (w *Watcher) handleEvent(event fsnotify.Event) {
 	})
 }
 
-func (w *Watcher) addTree(root string) error {
-	return filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+func ignoredDir(name string) bool { return name == ".git" || name == ".deps" || name == ".build" }
+
+func (w *Watcher) addTree(root string) (string, error) {
+	var first string
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if !entry.IsDir() {
+			if first == "" && IsRelevantFile(path) {
+				first = path
+			}
 			return nil
 		}
-		if path != root {
-			switch entry.Name() {
-			case ".git", ".deps", ".build":
-				return filepath.SkipDir
-			}
+		if path != root && ignoredDir(entry.Name()) {
+			return filepath.SkipDir
 		}
 		return w.addWatch(path)
 	})
+	return first, err
 }
 
 func (w *Watcher) addWatch(dir string) error {
@@ -234,17 +235,15 @@ func (w *Watcher) HandleEventPath(path string) {
 func (w *Watcher) fireRebuild() {
 	w.mu.Lock()
 	trigger := w.pendingTrigger
-	isConfig := w.isConfigChange
 
 	// Reset state for next batch
 	w.pendingTrigger = ""
-	w.isConfigChange = false
 	w.debounceTimer = nil
 	w.mu.Unlock()
 
 	// Call the rebuild callback if configured
 	if w.config.OnRebuild != nil && trigger != "" {
-		w.config.OnRebuild(trigger, isConfig)
+		w.config.OnRebuild(trigger)
 	}
 }
 
@@ -259,11 +258,4 @@ func IsRelevantFile(path string) bool {
 	default:
 		return false
 	}
-}
-
-// isConfigFile returns true if the file is a CUE configuration file.
-// Any .cue file is considered a config file that may require a full reload.
-func isConfigFile(path string) bool {
-	ext := strings.ToLower(filepath.Ext(path))
-	return ext == ".cue"
 }

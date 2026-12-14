@@ -20,7 +20,7 @@ func TestWatcherWatchesNestedAndNewDirectories(t *testing.T) {
 	watcher, err := NewWatcher(Config{
 		SourceDirs:  []string{root},
 		DebounceDur: 10 * time.Millisecond,
-		OnRebuild:   func(trigger string, _ bool) { rebuilt <- trigger },
+		OnRebuild:   func(trigger string) { rebuilt <- trigger },
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -143,7 +143,7 @@ func TestWatcherDebounce(t *testing.T) {
 	watcher, err := NewWatcher(Config{
 		SourceDirs:  []string{t.TempDir()},
 		DebounceDur: 50 * time.Millisecond, // Short debounce for testing
-		OnRebuild: func(trigger string, isConfig bool) {
+		OnRebuild: func(trigger string) {
 			mu.Lock()
 			rebuildCount++
 			lastTrigger = trigger
@@ -182,7 +182,7 @@ func TestWatcherDebounceMultipleBatches(t *testing.T) {
 	watcher, err := NewWatcher(Config{
 		SourceDirs:  []string{t.TempDir()},
 		DebounceDur: 30 * time.Millisecond,
-		OnRebuild: func(trigger string, isConfig bool) {
+		OnRebuild: func(trigger string) {
 			mu.Lock()
 			rebuildCount++
 			triggers = append(triggers, trigger)
@@ -223,106 +223,6 @@ func TestWatcherDebounceMultipleBatches(t *testing.T) {
 	}
 }
 
-func TestWatcherConfigChange(t *testing.T) {
-	var wasConfigChange bool
-	var mu sync.Mutex
-
-	watcher, err := NewWatcher(Config{
-		SourceDirs:  []string{t.TempDir()},
-		DebounceDur: 50 * time.Millisecond,
-		OnRebuild: func(trigger string, isConfig bool) {
-			mu.Lock()
-			wasConfigChange = isConfig
-			mu.Unlock()
-		},
-	})
-	if err != nil {
-		t.Fatalf("NewWatcher failed: %v", err)
-	}
-	defer watcher.Stop()
-
-	// Simulate config file event
-	watcher.HandleEventPath("build.cue")
-
-	time.Sleep(100 * time.Millisecond)
-
-	mu.Lock()
-	defer mu.Unlock()
-
-	if !wasConfigChange {
-		t.Error("Expected config change flag to be true for build.cue")
-	}
-}
-
-func TestWatcherConfigChangeInBatch(t *testing.T) {
-	var wasConfigChange bool
-	var mu sync.Mutex
-
-	watcher, err := NewWatcher(Config{
-		SourceDirs:  []string{t.TempDir()},
-		DebounceDur: 50 * time.Millisecond,
-		OnRebuild: func(trigger string, isConfig bool) {
-			mu.Lock()
-			wasConfigChange = isConfig
-			mu.Unlock()
-		},
-	})
-	if err != nil {
-		t.Fatalf("NewWatcher failed: %v", err)
-	}
-	defer watcher.Stop()
-
-	// Mixed batch: source file first, then config file
-	watcher.HandleEventPath("main.cpp")
-	watcher.HandleEventPath("build.cue")
-
-	time.Sleep(100 * time.Millisecond)
-
-	mu.Lock()
-	defer mu.Unlock()
-
-	if !wasConfigChange {
-		t.Error("Expected config change flag to be true when config file in batch")
-	}
-}
-
-func TestWatcherSourceChangeNotConfig(t *testing.T) {
-	var wasConfigChange bool
-	var rebuildCalled bool
-	var mu sync.Mutex
-
-	watcher, err := NewWatcher(Config{
-		SourceDirs:  []string{t.TempDir()},
-		DebounceDur: 50 * time.Millisecond,
-		OnRebuild: func(trigger string, isConfig bool) {
-			mu.Lock()
-			rebuildCalled = true
-			wasConfigChange = isConfig
-			mu.Unlock()
-		},
-	})
-	if err != nil {
-		t.Fatalf("NewWatcher failed: %v", err)
-	}
-	defer watcher.Stop()
-
-	// Only source files
-	watcher.HandleEventPath("main.cpp")
-	watcher.HandleEventPath("util.h")
-
-	time.Sleep(100 * time.Millisecond)
-
-	mu.Lock()
-	defer mu.Unlock()
-
-	if !rebuildCalled {
-		t.Error("Expected rebuild callback to be called")
-	}
-	if wasConfigChange {
-		t.Error("Expected config change flag to be false for source-only changes")
-	}
-}
-
 func TestWatcherIgnoresChmod(t *testing.T) {
 	var rebuildCount int
 	var mu sync.Mutex
@@ -330,7 +230,7 @@ func TestWatcherIgnoresChmod(t *testing.T) {
 	watcher, err := NewWatcher(Config{
 		SourceDirs:  []string{t.TempDir()},
 		DebounceDur: 50 * time.Millisecond,
-		OnRebuild: func(trigger string, isConfig bool) {
+		OnRebuild: func(trigger string) {
 			mu.Lock()
 			rebuildCount++
 			mu.Unlock()
@@ -361,7 +261,7 @@ func TestWatcherIgnoresNonSourceFiles(t *testing.T) {
 	watcher, err := NewWatcher(Config{
 		SourceDirs:  []string{t.TempDir()},
 		DebounceDur: 50 * time.Millisecond,
-		OnRebuild: func(trigger string, isConfig bool) {
+		OnRebuild: func(trigger string) {
 			mu.Lock()
 			rebuildCount++
 			mu.Unlock()
@@ -395,7 +295,7 @@ func TestWatcherMixedRelevantAndNonRelevant(t *testing.T) {
 	watcher, err := NewWatcher(Config{
 		SourceDirs:  []string{t.TempDir()},
 		DebounceDur: 50 * time.Millisecond,
-		OnRebuild: func(trigger string, isConfig bool) {
+		OnRebuild: func(trigger string) {
 			mu.Lock()
 			rebuildCount++
 			lastTrigger = trigger
@@ -424,4 +324,26 @@ func TestWatcherMixedRelevantAndNonRelevant(t *testing.T) {
 	if lastTrigger != "actual.cpp" {
 		t.Errorf("Expected trigger 'actual.cpp', got %q", lastTrigger)
 	}
+}
+
+func TestWatcherMovedTree(t *testing.T) {
+	root := t.TempDir()
+	incoming := filepath.Join(root, "addition")
+	if err := os.Mkdir(incoming, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(incoming, "b.c")
+	if err := os.WriteFile(source, []byte("int b;"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	events := make(chan string, 1)
+	w, err := NewWatcher(Config{OnRebuild: func(path string) { events <- path }, DebounceDur: time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Stop()
+	w.handleEvent(fsnotify.Event{Name: incoming, Op: fsnotify.Create})
+	waitForRebuild(t, events, source)
+	w.HandleEventPath("clue.cue")
+	waitForRebuild(t, events, "clue.cue")
 }
