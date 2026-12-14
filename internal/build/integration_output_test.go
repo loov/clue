@@ -432,3 +432,49 @@ func TestRebuildModuleImportersInOneBuild(t *testing.T) {
 		}
 	}
 }
+
+func TestEditDuringColdCompilation(t *testing.T) {
+	testclue.SkipIfNoClang(t)
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a shell launcher")
+	}
+	for _, name := range []string{"main.c", "value.h"} {
+		t.Run(name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			for path, content := range map[string]string{
+				"main.c":  "#include \"value.h\"\nint main(void){return VALUE;}",
+				"value.h": "#define VALUE 1",
+				"launch.sh": `"$@" || exit 1
+if [ -f edit ]; then
+	cat edit > "$EDIT_FILE" && mv edit done
+fi`,
+			} {
+				if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Setenv("EDIT_FILE", name)
+			edit := "#define VALUE 0"
+			if name == "main.c" {
+				edit = "int main(void){return 0;}"
+			}
+			if err := os.WriteFile("edit", []byte(edit), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			cfg := &config.Config{Toolchain: config.Toolchain{Compiler: "clang", Launcher: []string{"sh", "launch.sh"}}, Targets: map[string]config.Target{
+				"app": {Name: "app", Type: "executable", Sources: []string{"main.c"}},
+			}}
+			opts := Options{Config: cfg, Variant: "debug", BuildDir: ".build", Jobs: 1}
+			if _, err := Build(t.Context(), opts, toolchain.HostPlatform()); err != nil {
+				t.Fatal(err)
+			}
+			result, err := Build(t.Context(), opts, toolchain.HostPlatform())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := exec.Command(result.Targets[0].Output).Run(); err != nil {
+				t.Fatalf("cached old object after editing %s: %v", name, err)
+			}
+		})
+	}
+}

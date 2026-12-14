@@ -175,7 +175,7 @@ func TestStoreResult_PersistsCompileInputs(t *testing.T) {
 		depPath,
 		[]string{flags},
 		[]string{srcDir},
-		compilerPath,
+		compilerPath, cm.Snapshot(srcPath),
 	)
 	if err != nil {
 		t.Fatalf("StoreResult failed: %v", err)
@@ -218,7 +218,7 @@ func TestCacheSeparatesOutputsForTheSameSource(t *testing.T) {
 		if err := os.WriteFile(depfile, []byte(object+": "+source+"\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if err := cm.StoreResult(source, object, depfile, []string{name}, nil, compiler); err != nil {
+		if err := cm.StoreResult(source, object, depfile, []string{name}, nil, compiler, cm.Snapshot(source)); err != nil {
 			t.Fatal(err)
 		}
 		if rebuild, reason, _ := cm.NeedsRebuild(source, object, []string{name}, nil, compiler, false); rebuild {
@@ -268,7 +268,7 @@ func TestNeedsRebuild_ReturnsTrueWhenSourceChanges(t *testing.T) {
 	compilerPath := os.Args[0]
 
 	// Store the result
-	err = cm.StoreResult(srcPath, objPath, depPath, []string{}, []string{}, compilerPath)
+	err = cm.StoreResult(srcPath, objPath, depPath, []string{}, []string{}, compilerPath, cm.Snapshot(srcPath))
 	if err != nil {
 		t.Fatalf("StoreResult failed: %v", err)
 	}
@@ -350,7 +350,7 @@ func TestNeedsRebuild_ReturnsTrueWhenHeaderChanges(t *testing.T) {
 	}
 
 	// Store the result
-	err = cm.StoreResult(srcPath, objPath, depPath, []string{}, []string{}, compilerPath)
+	err = cm.StoreResult(srcPath, objPath, depPath, []string{}, []string{}, compilerPath, cm.Snapshot(srcPath))
 	if err != nil {
 		t.Fatalf("StoreResult failed: %v", err)
 	}
@@ -411,7 +411,7 @@ func TestNeedsRebuild_TracksConditionalIncludes(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := manager.StoreResult(source, object, depFile, nil, nil, compiler); err != nil {
+	if err := manager.StoreResult(source, object, depFile, nil, nil, compiler, manager.Snapshot(source)); err != nil {
 		t.Fatal(err)
 	}
 	rebuild, reason, changed := manager.NeedsRebuild(source, object, nil, nil, compiler, false)
@@ -470,7 +470,7 @@ func TestManifestPersistence_SurvivesManagerRestart(t *testing.T) {
 		t.Fatalf("failed to write fake compiler: %v", err)
 	}
 
-	err = cm1.StoreResult(srcPath, objPath, depPath, []string{}, []string{}, compilerPath)
+	err = cm1.StoreResult(srcPath, objPath, depPath, []string{}, []string{}, compilerPath, cm1.Snapshot(srcPath))
 	if err != nil {
 		t.Fatalf("StoreResult failed: %v", err)
 	}
@@ -585,7 +585,7 @@ func TestNeedsRebuild_ReturnsTrueWhenObjectIsMissing(t *testing.T) {
 	compilerPath := os.Args[0]
 
 	// Store result
-	err = cm.StoreResult(srcPath, objPath, depPath, []string{}, []string{}, compilerPath)
+	err = cm.StoreResult(srcPath, objPath, depPath, []string{}, []string{}, compilerPath, cm.Snapshot(srcPath))
 	if err != nil {
 		t.Fatalf("StoreResult failed: %v", err)
 	}
@@ -645,7 +645,7 @@ func TestNeedsRebuild_ReturnsTrueWhenDependencyFileIsMissing(t *testing.T) {
 	compilerPath := os.Args[0]
 
 	// Store result
-	err = cm.StoreResult(srcPath, objPath, depPath, []string{}, []string{}, compilerPath)
+	err = cm.StoreResult(srcPath, objPath, depPath, []string{}, []string{}, compilerPath, cm.Snapshot(srcPath))
 	if err != nil {
 		t.Fatalf("StoreResult failed: %v", err)
 	}
@@ -706,7 +706,7 @@ func TestNeedsRebuild_ReturnsTrueWhenFlagsChange(t *testing.T) {
 
 	// Store result with one set of flags
 	flags1 := []string{"-DFIRST", "-DSECOND"}
-	err = cm.StoreResult(srcPath, objPath, depPath, flags1, []string{}, compilerPath)
+	err = cm.StoreResult(srcPath, objPath, depPath, flags1, []string{}, compilerPath, cm.Snapshot(srcPath))
 	if err != nil {
 		t.Fatalf("StoreResult failed: %v", err)
 	}
@@ -747,7 +747,7 @@ func TestManifest_StoresHeadersOnceAndDetectsChangesAfterRestart(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if err := cm.StoreResult(source, object, depfile, nil, nil, compiler); err != nil {
+		if err := cm.StoreResult(source, object, depfile, nil, nil, compiler, cm.Snapshot(source)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -828,7 +828,7 @@ func TestObjectHasOneCurrentSource(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if err := cm.StoreResult(source, "same.o", "same.d", nil, nil, os.Args[0]); err != nil {
+		if err := cm.StoreResult(source, "same.o", "same.d", nil, nil, os.Args[0], cm.Snapshot(source)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -864,7 +864,7 @@ func TestNewHeaderShadowsCachedInclude(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := manager.StoreResult("src/main.c", "main.o", "main.d", nil, dirs, os.Args[0]); err != nil {
+	if err := manager.StoreResult("src/main.c", "main.o", "main.d", nil, dirs, os.Args[0], manager.Snapshot("src/main.c")); err != nil {
 		t.Fatal(err)
 	}
 	if err := manager.Flush(); err != nil {

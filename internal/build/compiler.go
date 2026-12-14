@@ -31,6 +31,51 @@ func (c *compiler) cacheInputs(opts plan.CompileOptions) []string {
 	return inputs
 }
 
+// pendingCompile keeps lookup and storage tied to the same compiler inputs.
+type pendingCompile struct {
+	opts            plan.CompileOptions
+	flags, includes []string
+	tool            string
+	before          cache.Snapshot
+}
+
+func (c *compiler) prepare(opts plan.CompileOptions) (pendingCompile, error) {
+	invocation, err := plan.Compile(c.toolchain, opts)
+	if err != nil {
+		return pendingCompile{}, err
+	}
+	return pendingCompile{
+		opts: opts, flags: c.cacheInputs(opts), includes: slices.Concat(opts.Includes, opts.SystemIncludes),
+		tool: toolIdentityPath(c.toolchain, invocation.Tool),
+	}, nil
+}
+
+func (p *pendingCompile) needsRebuild(cm *cache.Manager, force bool) (bool, cache.RebuildReason, string) {
+	if cm == nil {
+		return true, cache.ReasonNotCached, ""
+	}
+	rebuild, reason, changed := cm.NeedsRebuild(p.opts.Source, p.opts.Output, p.flags, p.includes, p.tool, force)
+	if !rebuild && p.opts.ModuleOutput != "" {
+		if _, err := os.Stat(p.opts.ModuleOutput); err != nil {
+			rebuild, reason = true, cache.ReasonObjectMissing
+		}
+	}
+	if rebuild {
+		p.before = cm.Snapshot(p.opts.Source)
+		cm.InvalidateObject(p.opts.Output)
+	}
+	return rebuild, reason, changed
+}
+
+func (p pendingCompile) store(cm *cache.Manager, depFile string, verbosity Verbosity) {
+	if cm == nil {
+		return
+	}
+	if err := cm.StoreResult(p.opts.Source, p.opts.Output, depFile, p.flags, p.includes, p.tool, p.before); err != nil && verbosity == VerbosityVerbose {
+		fmt.Printf("  Warning: failed to cache %s: %v\n", p.opts.Source, err)
+	}
+}
+
 // CompileResult holds the result of a compilation
 type compileResult struct {
 	Source       string

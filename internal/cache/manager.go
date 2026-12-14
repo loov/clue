@@ -477,6 +477,23 @@ func (cm *Manager) normalizeIncludePaths(paths []string) []string {
 	return result
 }
 
+// Snapshot records the source content before compilation. A file moved
+// into place during compilation can have an older modification time.
+type Snapshot struct {
+	started    time.Time
+	sourceHash string
+}
+
+// Snapshot captures the inputs known before the compiler writes its depfile.
+func (cm *Manager) Snapshot(source string) Snapshot {
+	started := time.Now()
+	hash, err := cm.hash(source)
+	if err != nil {
+		return Snapshot{}
+	} // Let the compiler diagnose missing inputs.
+	return Snapshot{started: started, sourceHash: hash}
+}
+
 // StoreResult caches a successful compilation result
 func (cm *Manager) StoreResult(
 	source string,
@@ -485,11 +502,14 @@ func (cm *Manager) StoreResult(
 	compilerFlags []string,
 	includes []string,
 	compilerPath string,
+	before Snapshot,
 ) error {
-	// Compute source hash
-	sourceHash, err := cm.hash(source)
+	sourceHash, err := cm.Hash(source)
 	if err != nil {
-		return fmt.Errorf("failed to hash source: %w", err)
+		return err
+	}
+	if sourceHash != before.sourceHash {
+		return fmt.Errorf("source %q changed during compilation", source)
 	}
 
 	// Get compiler identity
@@ -504,17 +524,22 @@ func (cm *Manager) StoreResult(
 		return fmt.Errorf("failed to parse dep file: %w", err)
 	}
 
-	// Collect the headers that can be hashed; system headers may be missing
-	// from -MMD output or unreadable.
+	// A cold build learns about headers only after compilation. Don't
+	// associate an object with a header written while the compiler ran.
 	absSource := cm.abs(source)
 	var headers []string
 	for _, dep := range depInfo.Sources {
 		if cm.abs(dep) == absSource {
 			continue // the source file itself
 		}
-		if _, err := cm.hash(dep); err == nil {
-			headers = append(headers, dep)
+		info, err := cm.stat(dep)
+		if err != nil {
+			return err
 		}
+		if info.ModTime().After(before.started) {
+			return fmt.Errorf("header %q changed during compilation", dep)
+		}
+		headers = append(headers, dep)
 	}
 	digest, _, err := cm.headersDigest(headers)
 	if err != nil {

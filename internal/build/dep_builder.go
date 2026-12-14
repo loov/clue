@@ -143,19 +143,14 @@ func (db *depBuilder) BuildDep(ctx context.Context, dep deps.Dependency, sourceP
 
 	// Determine include path for compilation
 	compilationIncludes := append(cfg.Includes, deps.IncludePath(dep, sourcePath))
-	includeInputs := slices.Concat(compilationIncludes, cfg.SystemIncludes)
 	buildFlags := cfg.BuildFlags(opts.Optimization)
 
 	// Compile each source file to object file.
 	var objectFiles []string
 	requiresCXX := false
 	objectNames := plan.ObjectNames(cfg.Sources)
-	type pending struct {
-		opts   plan.CompileOptions
-		inputs []string
-		tool   string
-	}
-	var toCompile []pending
+	var toCompile []plan.CompileOptions
+	pending := make(map[string]pendingCompile, len(cfg.Sources))
 	for _, src := range cfg.Sources {
 		requiresCXX = requiresCXX || toolchain.IsCXXSource(src)
 		absPath := filepath.Join(sourcePath, src)
@@ -173,42 +168,20 @@ func (db *depBuilder) BuildDep(ctx context.Context, dep deps.Dependency, sourceP
 			TargetType:     cfg.Type,
 			Platform:       opts.Platform,
 		}
-		invocation, err := plan.Compile(db.toolchain, compileOpts)
+		input, err := db.compiler.prepare(compileOpts)
 		if err != nil {
 			return nil, err
 		}
-		compilerPath := toolIdentityPath(db.toolchain, invocation.Tool)
-		cacheInputs := db.compiler.cacheInputs(compileOpts)
-		if db.cache != nil {
-			needsRebuild, _, _ := db.cache.NeedsRebuild(
-				absPath, objPath, cacheInputs, includeInputs, compilerPath, opts.ForceRebuild,
-			)
-			if !needsRebuild {
-				continue
-			}
-			db.cache.InvalidateObject(objPath)
-		}
-		toCompile = append(toCompile, pending{opts: compileOpts, inputs: cacheInputs, tool: compilerPath})
-	}
-	store := func(p pending, depFile string) {
-		if db.cache == nil {
-			return
-		}
-		if err := db.cache.StoreResult(p.opts.Source, p.opts.Output, depFile, p.inputs, includeInputs, p.tool); err != nil && opts.Verbosity == VerbosityVerbose {
-			fmt.Printf("    Warning: failed to cache %s: %v\n", p.opts.Source, err)
+		if rebuild, _, _ := input.needsRebuild(db.cache, opts.ForceRebuild); rebuild {
+			pending[absPath] = input
+			toCompile = append(toCompile, compileOpts)
 		}
 	}
 	if db.parallel != nil && len(toCompile) > 0 {
-		batch := make([]plan.CompileOptions, len(toCompile))
-		bySource := make(map[string]pending, len(toCompile))
-		for index, p := range toCompile {
-			batch[index] = p.opts
-			bySource[p.opts.Source] = p
-		}
-		results, err := db.parallel.CompileParallel(ctx, batch)
+		results, err := db.parallel.CompileParallel(ctx, toCompile)
 		for _, result := range results {
 			if result.Error == nil {
-				store(bySource[result.Source], result.DepFile)
+				pending[result.Source].store(db.cache, result.DepFile, opts.Verbosity)
 			}
 		}
 		if err != nil {
@@ -217,13 +190,13 @@ func (db *depBuilder) BuildDep(ctx context.Context, dep deps.Dependency, sourceP
 	} else {
 		for _, p := range toCompile {
 			if opts.Verbosity == VerbosityVerbose {
-				fmt.Printf("    Compiling %s\n", p.opts.Source)
+				fmt.Printf("    Compiling %s\n", p.Source)
 			}
-			result, err := db.compiler.CompileSource(ctx, p.opts)
+			result, err := db.compiler.CompileSource(ctx, p)
 			if err != nil {
-				return nil, fmt.Errorf("failed to compile %s: %w", p.opts.Source, err)
+				return nil, fmt.Errorf("failed to compile %s: %w", p.Source, err)
 			}
-			store(p, result.DepFile)
+			pending[p.Source].store(db.cache, result.DepFile, opts.Verbosity)
 		}
 	}
 

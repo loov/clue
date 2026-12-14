@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/loov/clue/internal/cache"
 	"github.com/loov/clue/internal/config"
 	"github.com/loov/clue/internal/plan"
 )
@@ -119,12 +118,7 @@ func (b *Builder) buildTarget(ctx context.Context, opts Options, target config.T
 	var toCompile []plan.CompileOptions
 	var objectFiles []string
 	var cachedCount int
-	type sourceCacheInputs struct {
-		flags        []string
-		compilerPath string
-	}
-	cacheInputs := make(map[string]sourceCacheInputs, len(target.Sources))
-	includeInputs := append(append([]string(nil), includes...), target.SystemIncludes...)
+	pending := make(map[string]pendingCompile, len(target.Sources))
 
 	sourcePlans := make(map[string]plan.Source, len(targetPlan.Sources))
 	for _, source := range targetPlan.Sources {
@@ -137,11 +131,7 @@ func (b *Builder) buildTarget(ctx context.Context, opts Options, target config.T
 				continue
 			}
 			progress.built.Add(1)
-			inputs := cacheInputs[result.Source]
-			cacheErr := b.cacheManager.StoreResult(result.Source, result.Object, result.DepFile, inputs.flags, includeInputs, inputs.compilerPath)
-			if cacheErr != nil && opts.Verbosity == VerbosityVerbose {
-				fmt.Printf("  Warning: failed to cache result: %v\n", cacheErr)
-			}
+			pending[result.Source].store(b.cacheManager, result.DepFile, opts.Verbosity)
 		}
 		return err
 	}
@@ -165,24 +155,11 @@ func (b *Builder) buildTarget(ctx context.Context, opts Options, target config.T
 			Platform:       b.target,
 		}
 		compileOpts = modules.ForSource(source, compileOpts)
-		invocation, err := plan.Compile(b.toolchain, compileOpts)
+		input, err := b.compiler.prepare(compileOpts)
 		if err != nil {
 			return nil, err
 		}
-		compilerPath := toolIdentityPath(b.toolchain, invocation.Tool)
-		inputs := b.compiler.cacheInputs(compileOpts)
-		cacheInputs[source] = sourceCacheInputs{flags: inputs, compilerPath: compilerPath}
-
-		needsRebuild, reason, changedFile := b.cacheManager.NeedsRebuild(
-			source, objPath, inputs, includeInputs, compilerPath, opts.ForceRebuild,
-		)
-		if !needsRebuild && compileOpts.ModuleOutput != "" {
-			if _, err := os.Stat(compileOpts.ModuleOutput); err != nil {
-				needsRebuild = true
-				reason = cache.ReasonObjectMissing
-			}
-		}
-
+		needsRebuild, reason, changedFile := input.needsRebuild(b.cacheManager, opts.ForceRebuild)
 		if !needsRebuild {
 			progress.Skip(target.Name, source, reason)
 			cachedCount++
@@ -193,7 +170,7 @@ func (b *Builder) buildTarget(ctx context.Context, opts Options, target config.T
 			fmt.Printf("  Will compile: %s (reason: %s, changed: %s)\n", source, reason, changedFile)
 		}
 
-		b.cacheManager.InvalidateObject(objPath)
+		pending[source] = input
 		// Build providers before hashing their module files for importers.
 		if compileOpts.ModuleOutput != "" {
 			if err := compile([]plan.CompileOptions{compileOpts}); err != nil {
