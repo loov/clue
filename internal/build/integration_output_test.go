@@ -478,3 +478,34 @@ fi`,
 		})
 	}
 }
+
+func TestRebuildWhenCompilerIncludeIsShadowed(t *testing.T) {
+	testclue.SkipIfNoClang(t)
+	t.Chdir(t.TempDir())
+	for _, dir := range []string{"first", "second"} {
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile("main.c", []byte("#include <value.h>\nint main(void){return VALUE;}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg := &config.Config{Toolchain: config.Toolchain{Compiler: "clang"}, Targets: map[string]config.Target{
+		"app": {Name: "app", Type: "executable", Sources: []string{"main.c"}, Flags: config.Flags{Compiler: []string{"-Ifirst", "-I", "second"}}},
+	}}
+	opts := Options{Config: cfg, Variant: "debug", BuildDir: ".build", Jobs: 1}
+	for i, dir := range []string{"second", "first"} {
+		if err := os.WriteFile(filepath.Join(dir, "value.h"), fmt.Appendf(nil, "#define VALUE %d\n", 1-i), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		result, err := Build(t.Context(), opts, toolchain.HostPlatform())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 1 {
+			if err := exec.Command(result.Targets[0].Output).Run(); err != nil {
+				t.Fatalf("new header ignored: %v", err)
+			}
+		}
+	}
+}

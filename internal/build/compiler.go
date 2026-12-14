@@ -17,10 +17,10 @@ import (
 	"github.com/loov/clue/internal/toolchain"
 )
 
-func (c *compiler) cacheInputs(opts plan.CompileOptions) []string {
+func (c *compiler) cacheInputs(opts plan.CompileOptions, environment []string) []string {
 	encoded, _ := json.Marshal(opts)
 	inputs := append([]string{string(encoded), toolchainCacheKey(c.toolchain)}, c.toolchain.CompilerFlags(opts.Flags)...)
-	inputs = append(inputs, toolchainCacheEnvironment(c.toolchain)...)
+	inputs = append(inputs, environment...)
 	for _, name := range slices.Sorted(maps.Keys(opts.ModuleFiles)) {
 		hash, err := cache.ComputeFileHash(opts.ModuleFiles[name])
 		if err != nil {
@@ -44,10 +44,55 @@ func (c *compiler) prepare(opts plan.CompileOptions) (pendingCompile, error) {
 	if err != nil {
 		return pendingCompile{}, err
 	}
+	environment := toolchainCacheEnvironment(c.toolchain)
 	return pendingCompile{
-		opts: opts, flags: c.cacheInputs(opts), includes: slices.Concat(opts.Includes, opts.SystemIncludes),
-		tool: toolIdentityPath(c.toolchain, invocation.Tool),
+		opts:     opts,
+		flags:    c.cacheInputs(opts, environment),
+		includes: compilerIncludePaths(invocation.Arguments, environment),
+		tool:     toolIdentityPath(c.toolchain, invocation.Tool),
 	}, nil
+}
+
+// Read the actual arguments so per-source flags and dependency flags
+// contribute to header shadow checks too. User paths precede system paths.
+func compilerIncludePaths(args, environment []string) []string {
+	var quote, user, system, after []string
+	for i := 0; i < len(args); i++ {
+		for _, flag := range []string{"-I", "-isystem", "-iquote", "-idirafter", "/I", "/external:I"} {
+			path, ok := strings.CutPrefix(args[i], flag)
+			if !ok {
+				continue
+			}
+			if path == "" && i+1 < len(args) {
+				i++
+				path = args[i]
+			}
+			if path == "" {
+				break
+			}
+			switch flag {
+			case "-iquote":
+				quote = append(quote, path)
+			case "-I", "/I":
+				user = append(user, path)
+			case "-idirafter":
+				after = append(after, path)
+			default:
+				system = append(system, path)
+			}
+			break
+		}
+	}
+	for _, entry := range environment {
+		key, value, _ := strings.Cut(entry, "=")
+		switch key {
+		case "CPATH":
+			user = append(user, filepath.SplitList(value)...)
+		case "INCLUDE", "C_INCLUDE_PATH", "CPLUS_INCLUDE_PATH", "OBJC_INCLUDE_PATH":
+			system = append(system, filepath.SplitList(value)...)
+		}
+	}
+	return slices.Concat(quote, user, system, after)
 }
 
 func (p *pendingCompile) needsRebuild(cm *cache.Manager, force bool) (bool, cache.RebuildReason, string) {

@@ -39,7 +39,7 @@ func TestCompilerCacheInputsIncludeAllCompileOptions(t *testing.T) {
 		Source: "main.cpp", Output: "main.o", Includes: []string{"include"}, SystemIncludes: []string{"vendor"},
 		Defines: []string{"MODE=1"}, Std: "c++17", TargetType: "executable",
 	}
-	baseline := compiler.cacheInputs(base)[0]
+	baseline := compiler.cacheInputs(base, nil)[0]
 
 	changes := []plan.CompileOptions{base, base, base, base}
 	changes[0].Defines = []string{"MODE=2"}
@@ -47,7 +47,7 @@ func TestCompilerCacheInputsIncludeAllCompileOptions(t *testing.T) {
 	changes[2].TargetType = "shared_library"
 	changes[3].ModuleFiles = map[string]string{"math": "math.pcm"}
 	for _, changed := range changes {
-		if compiler.cacheInputs(changed)[0] == baseline {
+		if compiler.cacheInputs(changed, nil)[0] == baseline {
 			t.Errorf("cache input did not change for options: %+v", changed)
 		}
 	}
@@ -57,12 +57,35 @@ func TestCompilerCacheInputsIncludeEnvironment(t *testing.T) {
 	t.Setenv("CPATH", "first")
 	tc, _ := newToolchain("clang", toolchain.HostPlatform())
 	compiler := newCompiler(newExecutor(executorConfig{}), tc)
-	first := strings.Join(compiler.cacheInputs(plan.CompileOptions{}), "\x00")
+	input, err := compiler.prepare(plan.CompileOptions{Source: "main.c", Output: "main.o"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := strings.Join(input.flags, "\x00")
 
 	t.Setenv("CPATH", "second")
-	second := strings.Join(compiler.cacheInputs(plan.CompileOptions{}), "\x00")
+	input, err = compiler.prepare(plan.CompileOptions{Source: "main.c", Output: "main.o"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := strings.Join(input.flags, "\x00")
+	if !slices.Contains(input.includes, "second") {
+		t.Fatalf("missing CPATH search dir: %v", input.includes)
+	}
 	if first == second {
 		t.Fatal("cache inputs did not change with CPATH")
+	}
+}
+
+func TestCompilerIncludePaths(t *testing.T) {
+	args := []string{"-isystem", "sdk", "-Iapp", "-iquote", "local", "-I", "headers", "-idirafterlast"}
+	got := compilerIncludePaths(args, []string{"CPATH=extra", "C_INCLUDE_PATH=system"})
+	want := []string{"local", "app", "headers", "extra", "sdk", "system", "last"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("include order = %q, want %q", got, want)
+	}
+	if got := compilerIncludePaths([]string{"/Iapp", "/external:Ithird"}, []string{"INCLUDE=sdk"}); !slices.Equal(got, []string{"app", "third", "sdk"}) {
+		t.Fatalf("MSVC include paths = %q", got)
 	}
 }
 

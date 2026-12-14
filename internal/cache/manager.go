@@ -429,7 +429,7 @@ func (cm *Manager) NeedsRebuild(
 	}
 
 	for candidate, existed := range entry.Key.ConditionalIncludes {
-		if _, err := cm.stat(candidate); (err == nil) != existed {
+		if info, err := cm.stat(candidate); (err == nil && !info.IsDir()) != existed {
 			return true, ReasonConditionalInclude, candidate
 		}
 	}
@@ -579,7 +579,10 @@ func (cm *Manager) StoreResult(
 	return nil
 }
 
-var includePattern = regexp.MustCompile(`(?m)(^[ \t]*#[ \t]*include|__has_include\s*\()\s*([<"])([^>"\r\n]+)[>"]`)
+// Preprocessing joins continued lines before treating comments as whitespace.
+const directiveSpace = `(?:[ \t\f\v]|/\*(?s:.*?)\*/)*`
+
+var includePattern = regexp.MustCompile(`(?m)(^` + directiveSpace + `#` + directiveSpace + `include|__has_include` + directiveSpace + `\()` + directiveSpace + `([<"])([^>"\r\n]+)[>"]`)
 
 type includeDirective struct {
 	probe  bool
@@ -596,7 +599,9 @@ func (cm *Manager) literalIncludes(file string) []includeDirective {
 	}
 	content, err := os.ReadFile(file)
 	if err == nil {
-		for _, match := range includePattern.FindAllStringSubmatch(string(content), -1) {
+		text := strings.ReplaceAll(string(content), "\\\r\n", "")
+		text = strings.ReplaceAll(text, "\\\n", "")
+		for _, match := range includePattern.FindAllStringSubmatch(text, -1) {
 			found = append(found, includeDirective{
 				probe:  strings.HasPrefix(match[1], "__has_include"),
 				quoted: match[2] == `"`,
@@ -613,7 +618,9 @@ func (cm *Manager) literalIncludes(file string) []includeDirective {
 func (cm *Manager) conditionalIncludeStates(files, includePaths []string) map[string]bool {
 	roots := cm.normalizeIncludePaths(includePaths)
 	searchDirs := roots
+	included := make(map[string]bool, len(files))
 	for _, file := range files {
+		included[cm.abs(file)] = true
 		searchDirs = append(searchDirs, filepath.Dir(file))
 	}
 	searchDirs = uniqueStrings(searchDirs)
@@ -630,13 +637,13 @@ func (cm *Manager) conditionalIncludeStates(files, includePaths []string) map[st
 			}
 			for _, dir := range dirs {
 				candidate := filepath.Clean(filepath.Join(dir, use.name))
-				_, err := cm.stat(candidate)
-				// For #include the depfile already tracks the chosen header.
-				// A new file earlier in the search can shadow it.
-				if !use.probe && err == nil {
+				// A directory or an unrelated file in a quote-only search
+				// path need not be the header the compiler selected.
+				if !use.probe && included[candidate] {
 					break
 				}
-				states[candidate] = err == nil
+				info, err := cm.stat(candidate)
+				states[candidate] = err == nil && !info.IsDir()
 			}
 		}
 	}

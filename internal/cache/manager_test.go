@@ -849,7 +849,7 @@ func TestNewHeaderShadowsCachedInclude(t *testing.T) {
 		}
 	}
 	for path, content := range map[string]string{
-		"src/main.c":     "#include <api.h>\n",
+		"src/main.c":     "#inc\\\nlude /* local */ <api.h>\n",
 		"second/api.h":   "#include \"detail.h\"\n",
 		"first/detail.h": "int value;",
 		"main.o":         "object",
