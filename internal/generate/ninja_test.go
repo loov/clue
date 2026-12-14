@@ -381,7 +381,11 @@ func TestNinja_EmitsArchiveRule(t *testing.T) {
 	if !strings.Contains(content, "build .build/debug/lib/libmylib.a: ar") {
 		t.Errorf("Missing ar build statement for libmylib.a, got:\n%s", content)
 	}
-	if !strings.Contains(content, `args = "crs" ".build/debug/lib/libmylib.a" ".build/debug/mylib/obj/lib.cpp.o"`) {
+	archive := ".build/debug/lib/libmylib.a"
+	if hostWindows {
+		archive += ".clue-tmp"
+	}
+	if !strings.Contains(content, `args = "crs" "`+archive+`" ".build/debug/mylib/obj/lib.cpp.o"`) {
 		t.Errorf("Missing planned archive arguments, got:\n%s", content)
 	}
 }
@@ -1494,7 +1498,7 @@ func TestNinjaWindowsArchivePath(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`archive = out dir\debug\lib\libcore.a`, `del /f /q "$archive"`, `if exist "$archive" exit /b 1`, `build out$ dir/debug/lib/libcore.a: ar`} {
+	for _, want := range []string{`archive = out dir\debug\lib\libcore.a`, `move /y "${archive}.clue-tmp" "$archive"`, `args = "crs" "out dir/debug/lib/libcore.a.clue-tmp"`, `build out$ dir/debug/lib/libcore.a: ar`} {
 		if !strings.Contains(buf.String(), want) {
 			t.Errorf("missing %q", want)
 		}

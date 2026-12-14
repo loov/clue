@@ -445,12 +445,13 @@ func TestNinjaReplacesOptionalArchive(t *testing.T) {
 		if _, err := os.Stat(output); count == 2 && !os.IsNotExist(err) {
 			t.Fatalf("default built optional library: %v", err)
 		}
-		if out, err := exec.Command("ninja", output).CombinedOutput(); err != nil {
+		out, err := exec.Command("ninja", "-d", "explain", "-v", output).CombinedOutput()
+		if err != nil {
 			t.Fatalf("building archive: %v\n%s", err, out)
 		}
 		members, err := exec.Command("ar", "t", output).CombinedOutput()
 		if err != nil || !strings.Contains(string(members), "a.c.o") || strings.Contains(string(members), "b.c.o") != (count == 2) {
-			t.Fatalf("expected %d sources, got %s, %v", count, members, err)
+			t.Fatalf("expected %d sources, got %s, %v\n%s", count, members, err, out)
 		}
 	}
 }

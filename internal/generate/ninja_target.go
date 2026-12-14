@@ -342,8 +342,8 @@ func generateTargetBuilds(file *ninja.File, opts NinjaOptions, variant string, v
 }
 
 func ninjaArchive(tc toolchain.Toolchain, objects []string, output string) (ninja.Build, error) {
-	invocation := plan.Archive(tc, plan.ArchiveOptions{Objects: ninjaArgumentPaths(objects), Output: output})
-	vars := ninja.Vars{{Key: "args", Val: ninjaResponseArguments(tc, invocation.Arguments)}}
+	destination := output
+	var vars ninja.Vars
 	if hostWindows && tc.Name() != "msvc" {
 		// del needs a native filename. Never expand a pattern or environment variable.
 		if strings.ContainsAny(output, `*?%"`) {
@@ -351,7 +351,11 @@ func ninjaArchive(tc toolchain.Toolchain, objects []string, output string) (ninj
 		}
 		path := strings.NewReplacer("/", `\`, "$", "$$").Replace(output)
 		vars = append(vars, ninja.Var{Key: "archive", Val: path})
+		// ar must never open the previous library for an in-place update.
+		destination += ".clue-tmp"
 	}
+	invocation := plan.Archive(tc, plan.ArchiveOptions{Objects: ninjaArgumentPaths(objects), Output: destination})
+	vars = append(vars, ninja.Var{Key: "args", Val: ninjaResponseArguments(tc, invocation.Arguments)})
 	return ninja.Build{Rule: "ar", In: objects, Out: []string{output}, Vars: vars}, nil
 }
 
