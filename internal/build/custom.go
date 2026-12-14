@@ -47,6 +47,10 @@ func (b *Builder) buildCustomTarget(ctx context.Context, opts Options, target co
 			return nil, fmt.Errorf("creating output directory for custom target %q: %w", target.Name, err)
 		}
 	}
+	// A failing command can leave partially written outputs behind.
+	if err := os.Remove(stamp); err != nil && !os.IsNotExist(err) {
+		return nil, fmt.Errorf("invalidating custom target %q: %w", target.Name, err)
+	}
 	err = b.runCustomCommand(ctx, target)
 	// The command may have written headers that were checked before it ran.
 	b.cacheManager.ForgetStats()

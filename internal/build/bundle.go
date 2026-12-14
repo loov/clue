@@ -35,9 +35,19 @@ func (b *Builder) finishBundle(ctx context.Context, opts Options, target config.
 	}
 	fingerprint := fmt.Appendf(nil, "%s\n%s\n%s", linkFingerprint, plist, bundle.Sign)
 	if previous, err := os.ReadFile(bundle.Stamp); err == nil && bytes.Equal(previous, fingerprint) && !opts.ForceRebuild {
-		if _, err := os.Stat(bundle.Binary); err == nil {
+		complete := true
+		for _, path := range []string{bundle.Binary, bundle.InfoPlist, bundle.PkgInfo} {
+			if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
+				complete = false
+				break
+			}
+		}
+		if complete {
 			return nil
 		}
+	}
+	if err := os.Remove(bundle.Stamp); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("invalidating bundle %q: %w", target.Name, err)
 	}
 	if err := os.RemoveAll(bundle.Dir); err != nil {
 		return fmt.Errorf("bundle %q: %w", target.Name, err)

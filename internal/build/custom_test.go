@@ -171,3 +171,24 @@ func TestBuilderCustomTarget_WorkingDirectoryAndStdout(t *testing.T) {
 		t.Fatalf("output = %q", got)
 	}
 }
+
+func TestCustomTargetRetriesAfterFailedWrite(t *testing.T) {
+	t.Chdir(t.TempDir())
+	target := config.Target{
+		Name: "gen", Type: "custom", Inputs: []string{"input"}, Outputs: []string{"output"},
+		Command: []string{"sh", "-c", "cat input > output && grep -q good input"},
+	}
+	b := &Builder{executor: newExecutor(executorConfig{})}
+	for _, input := range []string{"good", "bad", "good"} {
+		if err := os.WriteFile("input", []byte(input), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_, err := b.buildCustomTarget(t.Context(), Options{BuildDir: ".build"}, target)
+		if (err != nil) != (input == "bad") {
+			t.Fatalf("input %q: %v", input, err)
+		}
+		if data, err := os.ReadFile("output"); err != nil || string(data) != input {
+			t.Fatalf("input %q left output %q, %v", input, data, err)
+		}
+	}
+}
