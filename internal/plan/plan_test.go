@@ -42,7 +42,7 @@ func TestForTarget_SourceFlags(t *testing.T) {
 	target := config.Target{
 		Name: "lib", Type: "static_library", Sources: []string{"src/a.cpp", "src/b.cpp", "other/c.cpp"},
 		Flags:       config.Flags{Compiler: []string{"-fno-rtti"}},
-		SourceFlags: map[string][]string{"src/*.cpp": {"-DSRC"}, "src/b.cpp": {"-frtti"}},
+		SourceFlags: map[string][]string{"src/*.cpp": {"-DSRC"}, "src/b.cpp": {"-frtti", "-include", "{buildDir}/{variant}.h"}},
 	}
 	targetPlan, err := ForTarget(cfg, target, config.Variant{}, ".build", "debug", toolchain.Platform{OS: "linux", Arch: "amd64"})
 	if err != nil {
@@ -53,7 +53,7 @@ func TestForTarget_SourceFlags(t *testing.T) {
 		got[source.Source] = WithSourceFlags(targetPlan.Flags, source).RawCompiler
 	}
 	for source, want := range map[string][]string{
-		"src/a.cpp": {"-fno-rtti", "-DSRC"}, "src/b.cpp": {"-fno-rtti", "-DSRC", "-frtti"}, "other/c.cpp": {"-fno-rtti"},
+		"src/a.cpp": {"-fno-rtti", "-DSRC"}, "src/b.cpp": {"-fno-rtti", "-DSRC", "-frtti", "-include", filepath.Join(".build", "debug") + "/debug.h"}, "other/c.cpp": {"-fno-rtti"},
 	} {
 		if !slices.Equal(got[source], want) {
 			t.Errorf("%s flags = %q, want %q", source, got[source], want)

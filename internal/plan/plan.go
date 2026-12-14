@@ -76,8 +76,8 @@ func ForTarget(cfg *config.Config, target config.Target, variant config.Variant,
 	for _, source := range target.Sources {
 		sourceFlags, std := stdFlags[source]
 		if !std {
-			languageFlags := expandVariantPaths(target.Flags.ForSource(source), buildDir, variantName)
-			sourceFlags = slices.Concat(languageFlags, target.FlagsForSource(source))
+			flags := slices.Concat(target.Flags.ForSource(source), target.FlagsForSource(source))
+			sourceFlags = expandVariantPaths(flags, buildDir, variantName)
 		}
 		plan.Sources = append(plan.Sources, Source{
 			Source: source, Object: filepath.Join(objectDir, objectNames[source]),
