@@ -482,16 +482,19 @@ fi`,
 func TestRebuildWhenCompilerIncludeIsShadowed(t *testing.T) {
 	testclue.SkipIfNoClang(t)
 	t.Chdir(t.TempDir())
-	for _, dir := range []string{"first", "second"} {
+	for _, dir := range []string{"quote", "first", "second"} {
 		if err := os.Mkdir(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile("main.c", []byte("#include <value.h>\nint main(void){return VALUE;}"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join("quote", "value.h"), []byte("/* quoted only */"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("main.c", []byte("#include \"value.h\"\n#include <value.h>\nint main(void){return VALUE;}"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	cfg := &config.Config{Toolchain: config.Toolchain{Compiler: "clang"}, Targets: map[string]config.Target{
-		"app": {Name: "app", Type: "executable", Sources: []string{"main.c"}, Flags: config.Flags{Compiler: []string{"-Ifirst", "-I", "second"}}},
+		"app": {Name: "app", Type: "executable", Sources: []string{"main.c"}, Flags: config.Flags{Compiler: []string{"-iquote", "quote", "-Ifirst", "-I", "second"}}},
 	}}
 	opts := Options{Config: cfg, Variant: "debug", BuildDir: ".build", Jobs: 1}
 	for i, dir := range []string{"second", "first"} {

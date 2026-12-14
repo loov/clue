@@ -9,6 +9,13 @@ import (
 	"github.com/zeebo/xxh3"
 )
 
+// IncludePaths separates directories searched only for quoted headers
+// from the search path common to both forms of include.
+type IncludePaths struct {
+	Quote  []string `json:"quote,omitzero"`
+	Common []string `json:"common,omitzero"`
+}
+
 // CacheKey contains all inputs that affect compilation output
 type CacheKey struct {
 	SourceHash          string                     `json:"source_hash"`               // xxHash of source file content
@@ -20,7 +27,7 @@ type CacheKey struct {
 	AbsentIncludes      []int                      `json:"absent_includes,omitzero"`  // missing candidates, as file table indexes
 	CompilerID          toolchain.CompilerIdentity `json:"compiler_id"`               // Compiler identity (path + mtime + size)
 	Flags               []string                   `json:"flags"`                     // Ordered compilation inputs
-	IncludePaths        []string                   `json:"include_paths"`             // Include directories (order preserved)
+	IncludePaths        IncludePaths               `json:"include_paths"`             // Include directories (order preserved)
 }
 
 // ComputeFileHash reads a file and returns its xxh3 hash as a hex string

@@ -253,7 +253,7 @@ func (cm *Manager) Hash(path string) (string, error) {
 }
 
 // manifestVersion identifies the manifest layout; other versions are ignored.
-const manifestVersion = 5
+const manifestVersion = 6
 
 // manifestFile is the manifest on disk. Every file path appears once, in
 // Files, with the content hash last computed for it and the size and
@@ -372,7 +372,7 @@ func (cm *Manager) NeedsRebuild(
 	source string,
 	objectPath string,
 	compilerFlags []string,
-	includes []string,
+	includes IncludePaths,
 	compilerPath string,
 	forceRebuild bool,
 ) (bool, RebuildReason, string) {
@@ -418,13 +418,13 @@ func (cm *Manager) NeedsRebuild(
 	}
 
 	// Compare flags
-	if !stringSlicesEqual(compilerFlags, entry.Key.Flags) {
+	if !slices.Equal(compilerFlags, entry.Key.Flags) {
 		return true, ReasonFlagsChanged, ""
 	}
 
 	// Compare include paths
 	normalizedIncludes := cm.normalizeIncludePaths(includes)
-	if !stringSlicesEqual(normalizedIncludes, entry.Key.IncludePaths) {
+	if !slices.Equal(normalizedIncludes.Quote, entry.Key.IncludePaths.Quote) || !slices.Equal(normalizedIncludes.Common, entry.Key.IncludePaths.Common) {
 		return true, ReasonFlagsChanged, ""
 	}
 
@@ -447,19 +447,6 @@ func (cm *Manager) NeedsRebuild(
 	return false, "", ""
 }
 
-// stringSlicesEqual compares two string slices for equality
-func stringSlicesEqual(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
-}
-
 // abs is filepath.Abs against the manager's working directory.
 func (cm *Manager) abs(path string) string {
 	if filepath.IsAbs(path) {
@@ -469,12 +456,15 @@ func (cm *Manager) abs(path string) string {
 }
 
 // normalizeIncludePaths converts include paths to absolute paths
-func (cm *Manager) normalizeIncludePaths(paths []string) []string {
-	result := make([]string, 0, len(paths))
-	for _, p := range paths {
-		result = append(result, cm.abs(p))
+func (cm *Manager) normalizeIncludePaths(paths IncludePaths) IncludePaths {
+	normalize := func(dirs []string) []string {
+		result := make([]string, 0, len(dirs))
+		for _, p := range dirs {
+			result = append(result, cm.abs(p))
+		}
+		return result
 	}
-	return result
+	return IncludePaths{Quote: normalize(paths.Quote), Common: normalize(paths.Common)}
 }
 
 // Snapshot records the source content before compilation. A file moved
@@ -500,7 +490,7 @@ func (cm *Manager) StoreResult(
 	objectPath string,
 	depFilePath string,
 	compilerFlags []string,
-	includes []string,
+	includes IncludePaths,
 	compilerPath string,
 	before Snapshot,
 ) error {
@@ -551,6 +541,7 @@ func (cm *Manager) StoreResult(
 	}
 	cm.hashMu.Unlock()
 
+	includes = cm.normalizeIncludePaths(includes)
 	// Build cache key
 	key := CacheKey{
 		SourceHash:          sourceHash,
@@ -559,7 +550,7 @@ func (cm *Manager) StoreResult(
 		ConditionalIncludes: cm.conditionalIncludeStates(depInfo.Sources, includes),
 		CompilerID:          compilerID,
 		Flags:               append([]string(nil), compilerFlags...),
-		IncludePaths:        cm.normalizeIncludePaths(includes),
+		IncludePaths:        includes,
 	}
 
 	// Create cache entry
@@ -615,8 +606,8 @@ func (cm *Manager) literalIncludes(file string) []includeDirective {
 	return found
 }
 
-func (cm *Manager) conditionalIncludeStates(files, includePaths []string) map[string]bool {
-	roots := cm.normalizeIncludePaths(includePaths)
+func (cm *Manager) conditionalIncludeStates(files []string, paths IncludePaths) map[string]bool {
+	roots := paths.Common
 	searchDirs := roots
 	included := make(map[string]bool, len(files))
 	for _, file := range files {
@@ -633,7 +624,7 @@ func (cm *Manager) conditionalIncludeStates(files, includePaths []string) map[st
 				dirs = searchDirs
 			}
 			if use.quoted {
-				dirs = append([]string{filepath.Dir(file)}, dirs...)
+				dirs = slices.Concat([]string{filepath.Dir(file)}, paths.Quote, dirs)
 			}
 			for _, dir := range dirs {
 				candidate := filepath.Clean(filepath.Join(dir, use.name))

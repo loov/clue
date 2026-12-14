@@ -65,7 +65,7 @@ func TestNeedsRebuild_ReturnsTrueForMissingEntry(t *testing.T) {
 		srcPath,
 		filepath.Join(buildDir, "test.o"),
 		[]string{},
-		[]string{},
+		IncludePaths{},
 		os.Args[0],
 		false,
 	)
@@ -107,7 +107,7 @@ func TestNeedsRebuild_ReturnsTrueWhenForced(t *testing.T) {
 		srcPath,
 		filepath.Join(buildDir, "test.o"),
 		[]string{},
-		[]string{},
+		IncludePaths{},
 		os.Args[0],
 		true, // forceRebuild
 	)
@@ -174,7 +174,7 @@ func TestStoreResult_PersistsCompileInputs(t *testing.T) {
 		objPath,
 		depPath,
 		[]string{flags},
-		[]string{srcDir},
+		IncludePaths{Common: []string{srcDir}},
 		compilerPath, cm.Snapshot(srcPath),
 	)
 	if err != nil {
@@ -218,10 +218,10 @@ func TestCacheSeparatesOutputsForTheSameSource(t *testing.T) {
 		if err := os.WriteFile(depfile, []byte(object+": "+source+"\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if err := cm.StoreResult(source, object, depfile, []string{name}, nil, compiler, cm.Snapshot(source)); err != nil {
+		if err := cm.StoreResult(source, object, depfile, []string{name}, IncludePaths{}, compiler, cm.Snapshot(source)); err != nil {
 			t.Fatal(err)
 		}
-		if rebuild, reason, _ := cm.NeedsRebuild(source, object, []string{name}, nil, compiler, false); rebuild {
+		if rebuild, reason, _ := cm.NeedsRebuild(source, object, []string{name}, IncludePaths{}, compiler, false); rebuild {
 			t.Errorf("%s output unexpectedly needs rebuild: %s", name, reason)
 		}
 	}
@@ -268,7 +268,7 @@ func TestNeedsRebuild_ReturnsTrueWhenSourceChanges(t *testing.T) {
 	compilerPath := os.Args[0]
 
 	// Store the result
-	err = cm.StoreResult(srcPath, objPath, depPath, []string{}, []string{}, compilerPath, cm.Snapshot(srcPath))
+	err = cm.StoreResult(srcPath, objPath, depPath, []string{}, IncludePaths{}, compilerPath, cm.Snapshot(srcPath))
 	if err != nil {
 		t.Fatalf("StoreResult failed: %v", err)
 	}
@@ -285,7 +285,7 @@ func TestNeedsRebuild_ReturnsTrueWhenSourceChanges(t *testing.T) {
 		srcPath,
 		objPath,
 		[]string{},
-		[]string{},
+		IncludePaths{},
 		compilerPath,
 		false,
 	)
@@ -350,13 +350,13 @@ func TestNeedsRebuild_ReturnsTrueWhenHeaderChanges(t *testing.T) {
 	}
 
 	// Store the result
-	err = cm.StoreResult(srcPath, objPath, depPath, []string{}, []string{}, compilerPath, cm.Snapshot(srcPath))
+	err = cm.StoreResult(srcPath, objPath, depPath, []string{}, IncludePaths{}, compilerPath, cm.Snapshot(srcPath))
 	if err != nil {
 		t.Fatalf("StoreResult failed: %v", err)
 	}
 
 	// First check - should not need rebuild
-	needsRebuild, reason1, header1 := cm.NeedsRebuild(srcPath, objPath, []string{}, []string{}, compilerPath, false)
+	needsRebuild, reason1, header1 := cm.NeedsRebuild(srcPath, objPath, []string{}, IncludePaths{}, compilerPath, false)
 	if needsRebuild {
 		t.Errorf("expected needsRebuild=false before header change, got reason=%s, header=%s", reason1, header1)
 	}
@@ -373,7 +373,7 @@ func TestNeedsRebuild_ReturnsTrueWhenHeaderChanges(t *testing.T) {
 		srcPath,
 		objPath,
 		[]string{},
-		[]string{},
+		IncludePaths{},
 		compilerPath,
 		false,
 	)
@@ -411,10 +411,10 @@ func TestNeedsRebuild_TracksConditionalIncludes(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := manager.StoreResult(source, object, depFile, nil, nil, compiler, manager.Snapshot(source)); err != nil {
+	if err := manager.StoreResult(source, object, depFile, nil, IncludePaths{}, compiler, manager.Snapshot(source)); err != nil {
 		t.Fatal(err)
 	}
-	rebuild, reason, changed := manager.NeedsRebuild(source, object, nil, nil, compiler, false)
+	rebuild, reason, changed := manager.NeedsRebuild(source, object, nil, IncludePaths{}, compiler, false)
 	if rebuild {
 		t.Fatalf("unchanged missing conditional include rebuilt: %q, %q", reason, changed)
 	}
@@ -423,7 +423,7 @@ func TestNeedsRebuild_TracksConditionalIncludes(t *testing.T) {
 		t.Fatal(err)
 	}
 	manager.ForgetStats() // the next build
-	rebuild, reason, changed = manager.NeedsRebuild(source, object, nil, nil, compiler, false)
+	rebuild, reason, changed = manager.NeedsRebuild(source, object, nil, IncludePaths{}, compiler, false)
 	if !rebuild || reason != ReasonConditionalInclude || changed != optional {
 		t.Fatalf("NeedsRebuild() = %v, %q, %q", rebuild, reason, changed)
 	}
@@ -470,7 +470,7 @@ func TestManifestPersistence_SurvivesManagerRestart(t *testing.T) {
 		t.Fatalf("failed to write fake compiler: %v", err)
 	}
 
-	err = cm1.StoreResult(srcPath, objPath, depPath, []string{}, []string{}, compilerPath, cm1.Snapshot(srcPath))
+	err = cm1.StoreResult(srcPath, objPath, depPath, []string{}, IncludePaths{}, compilerPath, cm1.Snapshot(srcPath))
 	if err != nil {
 		t.Fatalf("StoreResult failed: %v", err)
 	}
@@ -485,7 +485,7 @@ func TestManifestPersistence_SurvivesManagerRestart(t *testing.T) {
 	}
 
 	// Verify cache still works
-	needsRebuild, _, _ := cm2.NeedsRebuild(srcPath, objPath, []string{}, []string{}, compilerPath, false)
+	needsRebuild, _, _ := cm2.NeedsRebuild(srcPath, objPath, []string{}, IncludePaths{}, compilerPath, false)
 	if needsRebuild {
 		t.Error("expected needsRebuild=false after loading persisted manifest")
 	}
@@ -585,7 +585,7 @@ func TestNeedsRebuild_ReturnsTrueWhenObjectIsMissing(t *testing.T) {
 	compilerPath := os.Args[0]
 
 	// Store result
-	err = cm.StoreResult(srcPath, objPath, depPath, []string{}, []string{}, compilerPath, cm.Snapshot(srcPath))
+	err = cm.StoreResult(srcPath, objPath, depPath, []string{}, IncludePaths{}, compilerPath, cm.Snapshot(srcPath))
 	if err != nil {
 		t.Fatalf("StoreResult failed: %v", err)
 	}
@@ -596,7 +596,7 @@ func TestNeedsRebuild_ReturnsTrueWhenObjectIsMissing(t *testing.T) {
 	}
 
 	// Check if needs rebuild
-	needsRebuild, reason, _ := cm.NeedsRebuild(srcPath, objPath, []string{}, []string{}, compilerPath, false)
+	needsRebuild, reason, _ := cm.NeedsRebuild(srcPath, objPath, []string{}, IncludePaths{}, compilerPath, false)
 
 	if !needsRebuild {
 		t.Error("expected needsRebuild=true when object file missing")
@@ -645,7 +645,7 @@ func TestNeedsRebuild_ReturnsTrueWhenDependencyFileIsMissing(t *testing.T) {
 	compilerPath := os.Args[0]
 
 	// Store result
-	err = cm.StoreResult(srcPath, objPath, depPath, []string{}, []string{}, compilerPath, cm.Snapshot(srcPath))
+	err = cm.StoreResult(srcPath, objPath, depPath, []string{}, IncludePaths{}, compilerPath, cm.Snapshot(srcPath))
 	if err != nil {
 		t.Fatalf("StoreResult failed: %v", err)
 	}
@@ -656,7 +656,7 @@ func TestNeedsRebuild_ReturnsTrueWhenDependencyFileIsMissing(t *testing.T) {
 	}
 
 	// Check if needs rebuild
-	needsRebuild, reason, _ := cm.NeedsRebuild(srcPath, objPath, []string{}, []string{}, compilerPath, false)
+	needsRebuild, reason, _ := cm.NeedsRebuild(srcPath, objPath, []string{}, IncludePaths{}, compilerPath, false)
 
 	if !needsRebuild {
 		t.Error("expected needsRebuild=true when dep file missing")
@@ -706,14 +706,14 @@ func TestNeedsRebuild_ReturnsTrueWhenFlagsChange(t *testing.T) {
 
 	// Store result with one set of flags
 	flags1 := []string{"-DFIRST", "-DSECOND"}
-	err = cm.StoreResult(srcPath, objPath, depPath, flags1, []string{}, compilerPath, cm.Snapshot(srcPath))
+	err = cm.StoreResult(srcPath, objPath, depPath, flags1, IncludePaths{}, compilerPath, cm.Snapshot(srcPath))
 	if err != nil {
 		t.Fatalf("StoreResult failed: %v", err)
 	}
 
 	// Check with different flags
 	flags2 := []string{"-DSECOND", "-DFIRST"}
-	needsRebuild, reason, _ := cm.NeedsRebuild(srcPath, objPath, flags2, []string{}, compilerPath, false)
+	needsRebuild, reason, _ := cm.NeedsRebuild(srcPath, objPath, flags2, IncludePaths{}, compilerPath, false)
 
 	if !needsRebuild {
 		t.Error("expected needsRebuild=true when flags changed")
@@ -747,7 +747,7 @@ func TestManifest_StoresHeadersOnceAndDetectsChangesAfterRestart(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if err := cm.StoreResult(source, object, depfile, nil, nil, compiler, cm.Snapshot(source)); err != nil {
+		if err := cm.StoreResult(source, object, depfile, nil, IncludePaths{}, compiler, cm.Snapshot(source)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -772,7 +772,7 @@ func TestManifest_StoresHeadersOnceAndDetectsChangesAfterRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := filepath.Join(dir, "a.cpp")
-	if rebuild, reason, _ := restarted.NeedsRebuild(a, a+".o", nil, nil, compiler, false); rebuild {
+	if rebuild, reason, _ := restarted.NeedsRebuild(a, a+".o", nil, IncludePaths{}, compiler, false); rebuild {
 		t.Fatalf("unchanged source needs rebuild: %s", reason)
 	}
 	later := time.Now().Add(time.Second)
@@ -783,7 +783,7 @@ func TestManifest_StoresHeadersOnceAndDetectsChangesAfterRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	restarted.ForgetStats() // the next build
-	rebuild, reason, changed := restarted.NeedsRebuild(a, a+".o", nil, nil, compiler, false)
+	rebuild, reason, changed := restarted.NeedsRebuild(a, a+".o", nil, IncludePaths{}, compiler, false)
 	if !rebuild || reason != ReasonHeaderChanged || changed != header {
 		t.Fatalf("after header change: %v %s %q", rebuild, reason, changed)
 	}
@@ -828,15 +828,15 @@ func TestObjectHasOneCurrentSource(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if err := cm.StoreResult(source, "same.o", "same.d", nil, nil, os.Args[0], cm.Snapshot(source)); err != nil {
+		if err := cm.StoreResult(source, "same.o", "same.d", nil, IncludePaths{}, os.Args[0], cm.Snapshot(source)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if rebuild, _, _ := cm.NeedsRebuild("a.c", "same.o", nil, nil, os.Args[0], false); !rebuild {
+	if rebuild, _, _ := cm.NeedsRebuild("a.c", "same.o", nil, IncludePaths{}, os.Args[0], false); !rebuild {
 		t.Fatal("reused b.c's object for a.c")
 	}
 	cm.InvalidateObject("same.o")
-	if rebuild, _, _ := cm.NeedsRebuild("b.c", "same.o", nil, nil, os.Args[0], false); !rebuild {
+	if rebuild, _, _ := cm.NeedsRebuild("b.c", "same.o", nil, IncludePaths{}, os.Args[0], false); !rebuild {
 		t.Fatal("reused invalidated object")
 	}
 }
@@ -859,7 +859,7 @@ func TestNewHeaderShadowsCachedInclude(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	dirs := []string{"first", "second"}
+	dirs := IncludePaths{Common: []string{"first", "second"}}
 	manager, err := NewManager("build")
 	if err != nil {
 		t.Fatal(err)

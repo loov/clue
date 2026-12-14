@@ -33,10 +33,11 @@ func (c *compiler) cacheInputs(opts plan.CompileOptions, environment []string) [
 
 // pendingCompile keeps lookup and storage tied to the same compiler inputs.
 type pendingCompile struct {
-	opts            plan.CompileOptions
-	flags, includes []string
-	tool            string
-	before          cache.Snapshot
+	opts     plan.CompileOptions
+	flags    []string
+	includes cache.IncludePaths
+	tool     string
+	before   cache.Snapshot
 }
 
 func (c *compiler) prepare(opts plan.CompileOptions) (pendingCompile, error) {
@@ -55,7 +56,7 @@ func (c *compiler) prepare(opts plan.CompileOptions) (pendingCompile, error) {
 
 // Read the actual arguments so per-source flags and dependency flags
 // contribute to header shadow checks too. User paths precede system paths.
-func compilerIncludePaths(args, environment []string) []string {
+func compilerIncludePaths(args, environment []string) cache.IncludePaths {
 	var quote, user, system, after []string
 	for i := 0; i < len(args); i++ {
 		for _, flag := range []string{"-I", "-isystem", "-iquote", "-idirafter", "/I", "/external:I"} {
@@ -92,7 +93,7 @@ func compilerIncludePaths(args, environment []string) []string {
 			system = append(system, filepath.SplitList(value)...)
 		}
 	}
-	return slices.Concat(quote, user, system, after)
+	return cache.IncludePaths{Quote: quote, Common: slices.Concat(user, system, after)}
 }
 
 func (p *pendingCompile) needsRebuild(cm *cache.Manager, force bool) (bool, cache.RebuildReason, string) {

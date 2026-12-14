@@ -69,7 +69,7 @@ func TestCompilerCacheInputsIncludeEnvironment(t *testing.T) {
 		t.Fatal(err)
 	}
 	second := strings.Join(input.flags, "\x00")
-	if !slices.Contains(input.includes, "second") {
+	if !slices.Contains(input.includes.Common, "second") {
 		t.Fatalf("missing CPATH search dir: %v", input.includes)
 	}
 	if first == second {
@@ -80,12 +80,12 @@ func TestCompilerCacheInputsIncludeEnvironment(t *testing.T) {
 func TestCompilerIncludePaths(t *testing.T) {
 	args := []string{"-isystem", "sdk", "-Iapp", "-iquote", "local", "-I", "headers", "-idirafterlast"}
 	got := compilerIncludePaths(args, []string{"CPATH=extra", "C_INCLUDE_PATH=system"})
-	want := []string{"local", "app", "headers", "extra", "sdk", "system", "last"}
-	if !slices.Equal(got, want) {
-		t.Fatalf("include order = %q, want %q", got, want)
+	want := []string{"app", "headers", "extra", "sdk", "system", "last"}
+	if !slices.Equal(got.Quote, []string{"local"}) || !slices.Equal(got.Common, want) {
+		t.Fatalf("include order = %v, want %q", got, want)
 	}
-	if got := compilerIncludePaths([]string{"/Iapp", "/external:Ithird"}, []string{"INCLUDE=sdk"}); !slices.Equal(got, []string{"app", "third", "sdk"}) {
-		t.Fatalf("MSVC include paths = %q", got)
+	if got := compilerIncludePaths([]string{"/Iapp", "/external:Ithird"}, []string{"INCLUDE=sdk"}); !slices.Equal(got.Common, []string{"app", "third", "sdk"}) {
+		t.Fatalf("MSVC include paths = %v", got)
 	}
 }
 
