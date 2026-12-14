@@ -161,6 +161,9 @@ func Build(ctx context.Context, opts Options, platform toolchain.Platform) (*Res
 // Build builds all targets in dependency order
 func (b *Builder) Build(ctx context.Context, opts Options) (result *Result, err error) {
 	start := time.Now()
+	if err := PrepareBuildDir(opts.BuildDir); err != nil {
+		return nil, err
+	}
 	if err := plan.ResolveStdModules(ctx, b.toolchain, opts.Config); err != nil {
 		return nil, err
 	}
@@ -462,6 +465,9 @@ func (b *Builder) buildDependency(ctx context.Context, opts Options, depBuilder 
 func (b *Builder) BuildDependency(ctx context.Context, opts Options, name string) error {
 	if _, ok := opts.Config.Dependencies[name]; !ok {
 		return fmt.Errorf("dependency %q not found", name)
+	}
+	if err := PrepareBuildDir(opts.BuildDir); err != nil {
+		return err
 	}
 	var err error
 	b.cacheManager, err = cache.NewManager(opts.BuildDir)

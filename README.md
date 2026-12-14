@@ -173,6 +173,9 @@ compiles WASI code with `-fno-exceptions`.
 - `clue format [path...]` formats CUE files in place, in the current directory by default.
 - `clue build` builds all targets. `-variant release` gives an optimized build.
 - `clue clean` removes build artifacts, of all variants with `-all`.
+  Clue marks empty build directories with `.clue-build`. Clean refuses to remove
+  nonempty directories without this project's marker. To migrate an older build,
+  move its build directory aside and rebuild.
 - `clue graph` draws the target dependency graph in the terminal, or as SVG with `-format svg`.
   `-format dot` writes it for Graphviz, and `-format tgf` in the Trivial Graph Format.
 - `clue run <target|task> [args...]` builds and runs an executable target, or runs a task.

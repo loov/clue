@@ -27,6 +27,25 @@ func (r *CleanResult) String() string {
 	return fmt.Sprintf("Already clean: %s (not found)", r.Path)
 }
 
+const buildMarker = ".clue-build"
+
+// PrepareBuildDir records ownership only when starting with an empty directory.
+// An existing source tree must never become removable just by building in it.
+func PrepareBuildDir(dir string) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 0 {
+		return err
+	}
+	project, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, buildMarker), []byte(project), 0o644)
+}
+
 // Clean removes build artifacts based on the provided options
 func Clean(opts CleanOptions) (*CleanResult, error) {
 	// Determine target path
@@ -57,6 +76,18 @@ func Clean(opts CleanOptions) (*CleanResult, error) {
 			if err := checkCleanDir(targetPath, info); err != nil {
 				return nil, err
 			}
+			entries, err := os.ReadDir(targetPath)
+			if err != nil {
+				return nil, err
+			}
+			if len(entries) > 0 {
+				owner, err := os.ReadFile(filepath.Join(opts.BuildDir, buildMarker))
+				if err != nil || !sameProject(string(owner)) {
+					return nil, fmt.Errorf("refusing to clean %q without a build marker for this project", targetPath)
+				}
+			}
+		} else if info.Mode()&os.ModeSymlink == 0 {
+			return nil, fmt.Errorf("refusing to clean non-directory %q", targetPath)
 		}
 		if err := os.RemoveAll(targetPath); err != nil {
 			return nil, fmt.Errorf("failed to remove %s: %w", targetPath, err)
@@ -67,6 +98,15 @@ func Clean(opts CleanOptions) (*CleanResult, error) {
 		Path:    targetPath,
 		Existed: existed,
 	}, nil
+}
+
+func sameProject(path string) bool {
+	project, err := os.Stat(".")
+	if err != nil {
+		return false
+	}
+	owner, err := os.Stat(path)
+	return err == nil && os.SameFile(project, owner)
 }
 
 // Compare directory identities so aliases of the project and its parents

@@ -190,6 +190,9 @@ func runClean(dir, variant, target string, all bool, verbosity build.Verbosity) 
 	} else if _, err := os.Stat(filepath.Join(dir, "clue.cue")); os.IsNotExist(err) {
 		// Discovery has no variants and cleaning needs no compiler.
 		cfg = &config.Config{}
+	} else {
+		printError(configErr)
+		return 1
 	}
 	if !all {
 		variant = config.SelectConfigVariant(cfg, variant)

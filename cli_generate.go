@@ -72,6 +72,11 @@ func runGenerate(ctx context.Context, dir, out, variant, target, subCmd string) 
 		}
 	}
 
+	if err := build.PrepareBuildDir(cfg.BuildDir); err != nil {
+		printError(err)
+		return 1
+	}
+
 	// Determine selected variant for compile-commands
 	selectedVariant := config.SelectConfigVariant(cfg, variant)
 

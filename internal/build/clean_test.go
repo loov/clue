@@ -11,6 +11,9 @@ func TestClean_RemovesSelectedVariant(t *testing.T) {
 	// Setup: Create temp directory structure
 	tmpDir := t.TempDir()
 	buildDir := filepath.Join(tmpDir, ".build")
+	if err := PrepareBuildDir(buildDir); err != nil {
+		t.Fatal(err)
+	}
 
 	// Create build/debug/myapp/main.o and build/debug/bin/myapp
 	debugDir := filepath.Join(buildDir, "debug")
@@ -76,6 +79,9 @@ func TestClean_RemovesEntireBuildDirectory(t *testing.T) {
 	// Setup: Create temp directory structure
 	tmpDir := t.TempDir()
 	buildDir := filepath.Join(tmpDir, ".build")
+	if err := PrepareBuildDir(buildDir); err != nil {
+		t.Fatal(err)
+	}
 
 	// Create build/debug/ and build/release/
 	debugDir := filepath.Join(buildDir, "debug")
@@ -231,6 +237,29 @@ func TestCleanProtectsProjectAndParents(t *testing.T) {
 		t.Fatal("allowed cleaning project through a symlink")
 	}
 	if _, err := os.Stat(project); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCleanRefusesUnownedPaths(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "src")
+	if err := os.Mkdir(src, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(src, "main.c")
+	if err := os.WriteFile(file, []byte("source"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := PrepareBuildDir(src); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{file, src} {
+		if _, err := Clean(CleanOptions{BuildDir: path, All: true}); err == nil {
+			t.Errorf("clean accepted %q", path)
+		}
+	}
+	if _, err := os.Stat(file); err != nil {
 		t.Fatal(err)
 	}
 }
