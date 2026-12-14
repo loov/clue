@@ -8,7 +8,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -29,6 +28,7 @@ type Options struct {
 	Variant      string    // "debug" or "release"
 	BuildDir     string    // Build output root (default: ".build")
 	Verbosity    Verbosity // Verbosity level (quiet/normal/verbose)
+	HostTargets  []string  // Additional native prerequisites of a cross build
 	Targets      []string  // Specific targets to build (empty = all)
 	ForceRebuild bool      // Force rebuild of all files
 	Jobs         int       // Number of parallel jobs
@@ -42,6 +42,7 @@ type Options struct {
 // TargetResult holds the result of building a single target
 type TargetResult struct {
 	Name     string
+	Host     bool   // Built with the host configuration
 	Type     string // "executable", "static_library", or "shared_library"
 	Output   string // Path to output artifact
 	Sources  int    // Number of source files
@@ -134,7 +135,8 @@ func (b *Builder) outputPath(buildDir, variant, target, targetType string) strin
 // Build creates the builders required by the selected targets and builds them.
 // A selection containing only host targets and tasks needs no cross toolchain.
 func Build(ctx context.Context, opts Options, platform toolchain.Platform) (*Result, error) {
-	selected, hostTargets := selectTargets(opts.Config, opts.Targets)
+	selected, hostTargets := plan.SelectTargets(opts.Config, opts.Targets)
+	hostTargets = append(hostTargets, opts.HostTargets...)
 	onlyHost := len(hostTargets) > 0
 	for name := range selected {
 		target := opts.Config.Targets[name]
@@ -142,6 +144,9 @@ func Build(ctx context.Context, opts Options, platform toolchain.Platform) (*Res
 			onlyHost = false
 			break
 		}
+	}
+	if len(hostTargets) > 0 && opts.Config.Host == nil {
+		return nil, fmt.Errorf("host targets require a host configuration")
 	}
 	if onlyHost {
 		if _, err := config.ComputeBuildOrder(opts.Config); err != nil {
@@ -177,8 +182,9 @@ func (b *Builder) Build(ctx context.Context, opts Options) (result *Result, err 
 	if err != nil {
 		return nil, fmt.Errorf("failed to determine build order: %w", err)
 	}
-	selected, hostTargets := selectTargets(opts.Config, opts.Targets)
-	if err := plan.CheckOutputs(opts.Config, selected, opts.BuildDir, opts.Variant, b.target); err != nil {
+	selected, hostTargets := plan.SelectTargets(opts.Config, opts.Targets)
+	hostTargets = append(hostTargets, opts.HostTargets...)
+	if err := plan.CheckOutputs(opts.Config, selected, opts.BuildDir, opts.Variant, b.target, hostTargets...); err != nil {
 		return nil, err
 	}
 	var hostResults []TargetResult
@@ -293,48 +299,6 @@ func (b *Builder) Build(ctx context.Context, opts Options) (result *Result, err 
 	}, nil
 }
 
-// selectTargets returns the targets to build, those named and the targets
-// they depend on, or nil for all of them; without names, every target but
-// tasks, which clue run builds for, and optional targets. The host targets of
-// a cross build are returned apart, as the host configuration builds them.
-func selectTargets(cfg *config.Config, names []string) (selected map[string]bool, host []string) {
-	if len(names) == 0 {
-		for name, target := range cfg.Targets {
-			if !target.Optional && target.Type != "task" {
-				names = append(names, name)
-			}
-		}
-		if len(names) == len(cfg.Targets) && cfg.Host == nil {
-			return nil, nil
-		}
-		slices.Sort(names)
-	}
-	selected = make(map[string]bool)
-	var include func(string)
-	include = func(name string) {
-		target := cfg.Targets[name]
-		if target.Host && cfg.Host != nil {
-			if !slices.Contains(host, name) {
-				host = append(host, name)
-			}
-			return
-		}
-		if selected[name] {
-			return
-		}
-		selected[name] = true
-		for _, dependency := range target.Depends {
-			if _, internal := cfg.Targets[dependency]; internal {
-				include(dependency)
-			}
-		}
-	}
-	for _, name := range names {
-		include(name)
-	}
-	return selected, host
-}
-
 // buildHostTargets builds host targets of a cross build, with the targets
 // they depend on, for the machine running clue.
 func buildHostTargets(ctx context.Context, opts Options, names []string) ([]TargetResult, error) {
@@ -343,10 +307,14 @@ func buildHostTargets(ctx context.Context, opts Options, names []string) ([]Targ
 	if err != nil {
 		return nil, fmt.Errorf("host targets: %w", err)
 	}
+	opts.HostTargets = nil
 	opts.Config, opts.BuildDir, opts.Targets = host, host.BuildDir, names
 	result, err := builder.Build(ctx, opts)
 	if result == nil {
 		return nil, err
+	}
+	for i := range result.Targets {
+		result.Targets[i].Host = true
 	}
 	return result.Targets, err
 }

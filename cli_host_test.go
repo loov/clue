@@ -145,3 +145,35 @@ int main(int argc,char **argv){return argc != 2 || !getenv("EXPECTED") || !fopen
 		t.Fatal(code)
 	}
 }
+
+func TestCLI_CrossBuildChecksHostOutputsBeforeBuilding(t *testing.T) {
+	if _, err := exec.LookPath("clang"); err != nil {
+		t.Skip(err)
+	}
+	t.Chdir(t.TempDir())
+	t.Setenv(config.VariantEnvVar, "")
+	cross := runtime.GOOS + "-amd64"
+	if runtime.GOARCH == "amd64" {
+		cross = runtime.GOOS + "-arm64"
+	}
+	project := `name: "conflict"
+targets: {
+	check: {type:"executable", host:true, sources:["check.c"]}
+	replace: {type:"custom", depends:["check"], command:["touch","{output:check}"], outputs:["{output:check}"]}
+}`
+	if err := os.WriteFile("clue.cue", []byte(project), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("check.c", []byte("int main(void){return 1;}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, command := range []string{"validate", "build"} {
+		stdout, stderr, code := runClue(t, ".", "--target", cross, command)
+		if code == 0 || !strings.Contains(stdout+stderr, "both produce") {
+			t.Errorf("%s missed conflict: %s%s", command, stdout, stderr)
+		}
+		if _, err := os.Stat(".build/default/bin"); !os.IsNotExist(err) {
+			t.Fatalf("host build ran: %v", err)
+		}
+	}
+}

@@ -39,26 +39,29 @@ func runTests(ctx context.Context, dir, variant, target string, verbosity build.
 		printError(err)
 		return 1
 	}
-	// Targets that the arguments name with {output:name} are built too.
-	for _, group := range []*config.Config{cfg.Host, cfg} {
-		var names []string
-		for _, name := range targets {
-			if testConfig(cfg, name) != group {
-				continue
-			}
-			names = append(names, name)
-			names = append(names, config.OutputReferences(group.Targets[name].Test.Args)...)
+	opts := build.Options{Config: cfg, Variant: selectedVariant, BuildDir: cfg.BuildDir, Verbosity: verbosity, Jobs: resolvedJobs(jobs), Targets: slices.Clone(targets), Profile: isProfilingEnabled(false), TopN: 10}
+	// A native test may reference executables only defined on the host.
+	for _, name := range targets {
+		project := testConfig(cfg, name)
+		refs := config.OutputReferences(project.Targets[name].Test.Args)
+		if project == cfg.Host {
+			opts.HostTargets = append(opts.HostTargets, refs...)
+		} else {
+			opts.Targets = append(opts.Targets, refs...)
 		}
-		if len(names) == 0 {
-			continue
-		}
-		buildTarget := target
-		if group == cfg.Host {
-			buildTarget = ""
-		}
-		slices.Sort(names)
-		if code := runBuild(ctx, dir, selectedVariant, buildTarget, verbosity, false, jobs, false, false, false, 10, slices.Compact(names)); code != 0 {
-			return code
+	}
+	result, err := build.Build(ctx, opts, platform)
+	if err != nil {
+		printError(err)
+		return 1
+	}
+	if !result.Success || ctx.Err() != nil {
+		return 1
+	}
+	outputs := make(map[string]string)
+	for _, built := range result.Targets {
+		if built.Host == (testConfig(cfg, built.Name) == cfg.Host) {
+			outputs[built.Name] = built.Output
 		}
 	}
 
@@ -70,7 +73,11 @@ func runTests(ctx context.Context, dir, variant, target string, verbosity build.
 			testPlatform = toolchain.HostPlatform()
 		}
 		configured := project.Targets[name].Test
-		executable := plan.TargetOutput(project.Targets[name], project.BuildDir, selectedVariant, testPlatform)
+		executable := outputs[name]
+		if executable == "" {
+			printError(fmt.Errorf("test %q produced no executable", name))
+			return 1
+		}
 		emulator, err := build.Emulator(project, testPlatform)
 		if err != nil {
 			printError(err)
@@ -101,7 +108,7 @@ func runTests(ctx context.Context, dir, variant, target string, verbosity build.
 			Emulator: emulator,
 		})
 	}
-	summary := build.RunTests(ctx, cases, resolvedJobs(jobs), verbosity)
+	summary := build.RunTests(ctx, cases, opts.Jobs, verbosity)
 	if summary.Failed > 0 {
 		return 1
 	}

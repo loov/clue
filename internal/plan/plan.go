@@ -185,15 +185,80 @@ func HostOutput(cfg *config.Config, target config.Target, variant string) (strin
 	return TargetOutput(cfg.Host.Targets[target.Name], cfg.Host.BuildDir, variant, toolchain.HostPlatform()), true
 }
 
+// SelectTargets returns the targets to build, those named and the targets
+// they depend on, or nil for all of them; without names, every target but
+// tasks, which clue run builds for, and optional targets. The host targets of
+// a cross build are returned apart, as the host configuration builds them.
+func SelectTargets(cfg *config.Config, names []string) (selected map[string]bool, host []string) {
+	if len(names) == 0 {
+		for name, target := range cfg.Targets {
+			if !target.Optional && target.Type != "task" {
+				names = append(names, name)
+			}
+		}
+		if len(names) == len(cfg.Targets) && cfg.Host == nil {
+			return nil, nil
+		}
+		slices.Sort(names)
+	}
+	selected = make(map[string]bool)
+	var include func(string)
+	include = func(name string) {
+		target := cfg.Targets[name]
+		if target.Host && cfg.Host != nil {
+			if !slices.Contains(host, name) {
+				host = append(host, name)
+			}
+			return
+		}
+		if selected[name] {
+			return
+		}
+		selected[name] = true
+		for _, dependency := range target.Depends {
+			if _, internal := cfg.Targets[dependency]; internal {
+				include(dependency)
+			}
+		}
+	}
+	for _, name := range names {
+		include(name)
+	}
+	return selected, host
+}
+
 // CheckOutputs rejects selected targets that would overwrite one another.
 // A nil selection includes all targets.
-func CheckOutputs(cfg *config.Config, selected map[string]bool, buildDir, variant string, platform toolchain.Platform) error {
+func CheckOutputs(cfg *config.Config, selected map[string]bool, buildDir, variant string, platform toolchain.Platform, hostNames ...string) error {
 	var owners OutputOwners
+	if cfg.Host != nil {
+		for name, target := range cfg.Targets {
+			if target.Host && (selected == nil || selected[name]) {
+				hostNames = append(hostNames, name)
+			}
+		}
+		if len(hostNames) > 0 {
+			host, _ := SelectTargets(cfg.Host, hostNames)
+			if err := owners.checkTargets(cfg.Host, host, cfg.Host.BuildDir, variant, toolchain.HostPlatform(), "host "); err != nil {
+				return err
+			}
+		}
+	} else if len(hostNames) > 0 {
+		return fmt.Errorf("host targets require a host configuration")
+	}
+	return owners.checkTargets(cfg, selected, buildDir, variant, platform, "")
+}
+
+func (owners *OutputOwners) checkTargets(cfg *config.Config, selected map[string]bool, buildDir, variant string, platform toolchain.Platform, prefix string) error {
 	for _, name := range slices.Sorted(maps.Keys(cfg.Targets)) {
 		if selected != nil && !selected[name] {
 			continue
 		}
 		target := cfg.Targets[name]
+		if cfg.Host != nil && target.Host {
+			continue
+		}
+		owner := prefix + name
 		var paths []string
 		switch target.Type {
 		case "custom":
@@ -203,16 +268,13 @@ func CheckOutputs(cfg *config.Config, selected map[string]bool, buildDir, varian
 			}
 			paths = expanded.Outputs
 		case "executable", "shared_library", "static_library", "object_library", "bundle":
-			output, host := HostOutput(cfg, target, variant)
-			if !host {
-				output = TargetOutput(target, buildDir, variant, platform)
-				for _, dir := range []string{"obj", "modules", "unity"} {
-					path := filepath.Join(buildDir, variant, WorkName(name), dir)
-					if prior, err := owners.claimTree(path, name); err != nil {
-						return err
-					} else if prior != "" && prior != name {
-						return fmt.Errorf("target %q needs %q containing output of %q", name, path, prior)
-					}
+			output := TargetOutput(target, buildDir, variant, platform)
+			for _, dir := range []string{"obj", "modules", "unity"} {
+				path := filepath.Join(buildDir, variant, WorkName(name), dir)
+				if prior, err := owners.claimTree(path, owner); err != nil {
+					return err
+				} else if prior != "" && prior != owner {
+					return fmt.Errorf("target %q needs %q containing output of %q", name, path, prior)
 				}
 			}
 			paths = []string{output}
@@ -220,9 +282,9 @@ func CheckOutputs(cfg *config.Config, selected map[string]bool, buildDir, varian
 			case "bundle":
 				bundle := BundleLayout(target, buildDir, variant, platform)
 				if bundle.InfoPlist != "" {
-					if prior, err := owners.claimTree(bundle.Dir, name); err != nil {
+					if prior, err := owners.claimTree(bundle.Dir, owner); err != nil {
 						return err
-					} else if prior != "" && prior != name {
+					} else if prior != "" && prior != owner {
 						return fmt.Errorf("bundle %q replaces %q containing output of %q", name, bundle.Dir, prior)
 					}
 				} else {
@@ -233,12 +295,12 @@ func CheckOutputs(cfg *config.Config, selected map[string]bool, buildDir, varian
 			}
 		}
 		for _, path := range paths {
-			prior, err := owners.Claim(path, name)
+			prior, err := owners.Claim(path, owner)
 			if err != nil {
 				return err
 			}
-			if prior != "" && prior != name {
-				return fmt.Errorf("targets %q and %q both produce %q", prior, name, path)
+			if prior != "" && prior != owner {
+				return fmt.Errorf("targets %q and %q both produce %q", prior, owner, path)
 			}
 		}
 	}

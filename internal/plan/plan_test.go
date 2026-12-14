@@ -186,3 +186,16 @@ func TestCheckOutputsOwnsObjects(t *testing.T) {
 		t.Fatal("accepted a custom output overwriting an object")
 	}
 }
+
+func TestCheckOutputsIncludesHostPrerequisites(t *testing.T) {
+	cfg := &config.Config{Targets: map[string]config.Target{
+		"gen":     {Name: "gen", Type: "executable", Host: true},
+		"replace": {Name: "replace", Type: "custom", Outputs: []string{"native/debug/bin/helper"}},
+	}, Host: &config.Config{BuildDir: "native", Targets: map[string]config.Target{
+		"gen":    {Name: "gen", Type: "executable", Depends: []string{"helper"}},
+		"helper": {Name: "helper", Type: "executable", FileName: "helper"},
+	}}}
+	if err := CheckOutputs(cfg, nil, "cross", "debug", toolchain.Platform{OS: "linux"}); err == nil {
+		t.Fatal("missed conflict with host prerequisite")
+	}
+}
