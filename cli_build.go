@@ -69,14 +69,14 @@ func runValidate(ctx context.Context, dir, variant, target string, verbosity bui
 		return 1
 	}
 
-	if err := plan.CheckOutputs(cfg, nil, cfg.BuildDir, selectedVariant, targetPlatform); err != nil {
+	// Build dependency graph
+	order, err := config.ComputeBuildOrder(cfg)
+	if err != nil {
 		printError(err)
 		return 1
 	}
 
-	// Build dependency graph
-	order, err := config.ComputeBuildOrder(cfg)
-	if err != nil {
+	if err := plan.CheckOutputs(cfg, nil, cfg.BuildDir, selectedVariant, targetPlatform); err != nil {
 		printError(err)
 		return 1
 	}

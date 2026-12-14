@@ -172,6 +172,11 @@ func (b *Builder) Build(ctx context.Context, opts Options) (result *Result, err 
 			return nil, fmt.Errorf("target %q not found", target)
 		}
 	}
+	// Get build order from config
+	buildOrder, err := config.ComputeBuildOrder(opts.Config)
+	if err != nil {
+		return nil, fmt.Errorf("failed to determine build order: %w", err)
+	}
 	selected, hostTargets := selectTargets(opts.Config, opts.Targets)
 	if err := plan.CheckOutputs(opts.Config, selected, opts.BuildDir, opts.Variant, b.target); err != nil {
 		return nil, err
@@ -224,11 +229,6 @@ func (b *Builder) Build(ctx context.Context, opts Options) (result *Result, err 
 		return nil, err
 	}
 
-	// Get build order from config
-	buildOrder, err := config.ComputeBuildOrder(opts.Config)
-	if err != nil {
-		return nil, fmt.Errorf("failed to determine build order: %w", err)
-	}
 	// Count total source files for progress
 	totalSources := 0
 	for _, targetName := range buildOrder {

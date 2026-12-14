@@ -1,6 +1,7 @@
 package plan
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -127,5 +128,25 @@ func TestHostOutputUsesHostName(t *testing.T) {
 	cfg := &config.Config{Host: &config.Config{BuildDir: "out", Targets: map[string]config.Target{"check": host}}}
 	if output, ok := HostOutput(cfg, target, "debug"); !ok || output != filepath.Join("out", "debug", "bin", host.FileName) {
 		t.Fatalf("host output = %q, %t", output, ok)
+	}
+}
+
+func TestCheckOutputsCollisions(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("probe", nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := os.Stat("PROBE")
+	cfg := &config.Config{Targets: map[string]config.Target{
+		"check": {Name: "check", Type: "executable"},
+		"other": {Name: "other", Type: "executable", FileName: "Check"},
+	}}
+	check := func() error { return CheckOutputs(cfg, nil, ".build", "debug", toolchain.Platform{OS: "linux"}) }
+	if got := check(); (got != nil) != (err == nil) {
+		t.Fatalf("case collision: %v (probe %v)", got, err)
+	}
+	cfg.Targets["other"] = config.Target{Name: "other", Type: "custom", Outputs: []string{"x", "{buildDir}/bin/check"}}
+	if err := check(); err == nil {
+		t.Fatal("accepted custom output overwriting executable")
 	}
 }

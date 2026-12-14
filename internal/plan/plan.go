@@ -188,33 +188,37 @@ func HostOutput(cfg *config.Config, target config.Target, variant string) (strin
 // CheckOutputs rejects selected targets that would overwrite one another.
 // A nil selection includes all targets.
 func CheckOutputs(cfg *config.Config, selected map[string]bool, buildDir, variant string, platform toolchain.Platform) error {
-	owners := make(map[string]string)
+	owners := make(OutputOwners)
 	for _, name := range slices.Sorted(maps.Keys(cfg.Targets)) {
 		if selected != nil && !selected[name] {
 			continue
 		}
 		target := cfg.Targets[name]
+		var paths []string
 		switch target.Type {
+		case "custom":
+			expanded, err := expandCustomTarget(cfg, target, buildDir, variant, platform, true)
+			if err != nil {
+				return err
+			}
+			paths = expanded.Outputs
 		case "executable", "shared_library", "static_library", "object_library", "bundle":
-		default:
-			continue
-		}
-		output, host := HostOutput(cfg, target, variant)
-		if !host {
-			output = TargetOutput(target, buildDir, variant, platform)
-		}
-		paths := []string{output}
-		switch target.Type {
-		case "bundle":
-			paths = append(paths, BundleLayout(target, buildDir, variant, platform).Dir)
-		case "shared_library":
-			paths = append(paths, LinkInputPath(output, target.Type, platform))
+			output, host := HostOutput(cfg, target, variant)
+			if !host {
+				output = TargetOutput(target, buildDir, variant, platform)
+			}
+			paths = []string{output}
+			switch target.Type {
+			case "bundle":
+				paths = append(paths, BundleLayout(target, buildDir, variant, platform).Dir)
+			case "shared_library":
+				paths = append(paths, LinkInputPath(output, target.Type, platform))
+			}
 		}
 		for _, path := range paths {
-			if prior, ok := owners[path]; ok && prior != name {
+			if prior, ok := owners.Claim(path, name); ok && prior != name {
 				return fmt.Errorf("targets %q and %q both produce %q", prior, name, path)
 			}
-			owners[path] = name
 		}
 	}
 	return nil

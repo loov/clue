@@ -58,6 +58,10 @@ func clueExecutable() string {
 // bundle target the artifact is the bundle as hosts load it;
 // {output:name:module} is its linked module and {output:name:bundle} the bundle.
 func ExpandCustomTarget(cfg *config.Config, target config.Target, buildDir, variant string, platform toolchain.Platform) (config.Target, error) {
+	return expandCustomTarget(cfg, target, buildDir, variant, platform, false)
+}
+
+func expandCustomTarget(cfg *config.Config, target config.Target, buildDir, variant string, platform toolchain.Platform, outputsOnly bool) (config.Target, error) {
 	if target.Type != "custom" && target.Type != "task" {
 		return target, nil
 	}
@@ -110,7 +114,7 @@ func ExpandCustomTarget(cfg *config.Config, target config.Target, buildDir, vari
 			case dependency.Type == "interface_library" || dependency.Type == "task":
 				expandErr = fmt.Errorf("custom target %q: %s names a %s, which has no output", target.Name, match, strings.ReplaceAll(dependency.Type, "_", " "))
 			case dependency.Type == "custom":
-				expanded, err := ExpandCustomTarget(cfg, dependency, buildDir, variant, platform)
+				expanded, err := expandCustomTarget(cfg, dependency, buildDir, variant, platform, true)
 				if err != nil {
 					expandErr = err
 					return match
@@ -156,10 +160,24 @@ func ExpandCustomTarget(cfg *config.Config, target config.Target, buildDir, vari
 		}
 		return result
 	}
-	target.Command = expandFiles(target.Command)
+	if !outputsOnly {
+		target.Command = expandFiles(target.Command)
+	}
 	// Inputs, outputs and the directories are relative to the project.
 	commandDir := target.WorkDir
 	target.WorkDir = ""
+	// Outputs are files, spelled alike however the placeholders joined them,
+	// such as "{buildDir}/lib.a" on Windows.
+	target.Outputs = expandAll(target.Outputs)
+	for index, output := range target.Outputs {
+		target.Outputs[index] = filepath.Clean(output)
+	}
+	if target.Stdout != "" {
+		target.Stdout = filepath.Clean(expand(target.Stdout))
+	}
+	if outputsOnly {
+		return target, expandErr
+	}
 	target.Inputs = expandFiles(target.Inputs)
 	// Bundle directories are command arguments, but build inputs must be
 	// files that fingerprinting can hash and Ninja can track as outputs.
@@ -194,7 +212,7 @@ func ExpandCustomTarget(cfg *config.Config, target config.Target, buildDir, vari
 		case dependency.Type == "bundle":
 			files = bundleFiles[filepath.Clean(BundleLayout(dependency, buildDir, variant, platform).Dir)]
 		case dependency.Type == "custom":
-			expanded, err := ExpandCustomTarget(cfg, dependency, buildDir, variant, platform)
+			expanded, err := expandCustomTarget(cfg, dependency, buildDir, variant, platform, true)
 			if err != nil {
 				expandErr = err
 			}
@@ -213,15 +231,6 @@ func ExpandCustomTarget(cfg *config.Config, target config.Target, buildDir, vari
 		}
 	}
 	target.Inputs = inputs
-	// Outputs are files, spelled alike however the placeholders joined them,
-	// such as "{buildDir}/lib.a" on Windows.
-	target.Outputs = expandAll(target.Outputs)
-	for index, output := range target.Outputs {
-		target.Outputs[index] = filepath.Clean(output)
-	}
-	if target.Stdout != "" {
-		target.Stdout = filepath.Clean(expand(target.Stdout))
-	}
 	target.WorkDir = expandAll([]string{commandDir})[0]
 	return target, expandErr
 }

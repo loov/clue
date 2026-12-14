@@ -100,6 +100,15 @@ func TestInstallConflictingHeaders(t *testing.T) {
 	if _, err := os.Stat(opts.Prefix); !os.IsNotExist(err) {
 		t.Fatal("copied files before checking for collisions")
 	}
+	if _, err := os.Stat(filepath.Join("b", "API.h")); err == nil {
+		cfg.Targets["b"].Headers[0] = filepath.Join("b", "API.h")
+		if _, err := Install(opts); err == nil {
+			t.Fatal("accepted conflicting case variants")
+		}
+		if _, err := os.Stat(opts.Prefix); !os.IsNotExist(err) {
+			t.Fatal("wrote conflicting headers")
+		}
+	}
 	cfg.Targets["b"] = cfg.Targets["a"]
 	if result, err := Install(opts); err != nil || len(result.Files) != 1 {
 		t.Fatalf("shared header: %v, %v", result, err)
