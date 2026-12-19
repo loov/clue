@@ -53,7 +53,7 @@ targets: api: {type: "static_library", sources: ["*.c"], headers:["*.def"]}`
 				return
 			}
 		}
-		t.Fatalf("watch stopped before %q", want)
+		t.Fatalf("watch stopped before %q: %v", want, scanner.Err())
 	}
 	wait("directories for changes")
 	write("b.def", "")
